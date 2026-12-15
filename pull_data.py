@@ -3,8 +3,8 @@ pyyaml and xlsxwriter. Use python pull_data.py --plan to inspect the scope offli
 Run python pull_data.py to update the two local files. For category edits use
 python pull_data.py --offline. Override the location with --output-dir PATH.
 The Parquet is the durable cache. Filter record_type == 'data' for current definitions.
-Excel uses only release_verified rows and actual_release_date, with numeric values
-on release days. Parquet retains other observations, date checks and earlier versions.
+Excel has separate tabs for verified releases and dated index or market observations.
+Parquet retains other observations, date checks and earlier versions.
 Read the request ledger with read(parquet_path)[1]. Never publish outputs.
 """
 import argparse
@@ -479,30 +479,49 @@ def calculate(r, series, end):
     return result
 
 
+def panel_basis(r):
+    """Choose a single calendar per variable before looking at any missing values."""
+    kind = r["kind"]
+    if kind in ("market", "index") or (
+        kind == "derived" and r["op"] in ("monthly_mean", "change_3m")
+    ):
+        return {"D": "Daily", "M": "Monthly"}.get(r["frequency"], "Observations")
+    return "Releases"
+
+
 def workbook(path, items, frame):
-    """Export sparse release panels. Never substitute vendor periods or quote dates."""
+    """Separate verified releases from market, index and estimate observations."""
     from xlsxwriter import Workbook
 
-    active = frame.loc[
-        frame.record_type.eq("data") & frame.release_verified.eq(True)
-        & frame.actual_release_date.notna() & frame.value.notna(),
-        ["id", "actual_release_date", "value"]
-    ].copy()
-    active["Date"] = pd.to_datetime(active.actual_release_date).dt.normalize()
-    duplicate = active.duplicated(["id", "Date"], keep=False)
-    if duplicate.any():
-        ids = ", ".join(active.loc[duplicate, "id"].unique())
-        raise ValueError(f"Multiple values on the same release date for {ids}. Check the Parquet.")
     panels = defaultdict(list)
-    for k, r in items.items():
+    basis = {}
+    for key, r in items.items():
         if r.get("enabled", True):
-            panels[r["category"]].append(k)
+            basis[key] = panel_basis(r)
+            panels[r["category"], basis[key]].append(key)
     if not panels:
         raise ValueError("Enable at least one variable in the configuration.")
 
+    valid = frame.record_type.eq("data") & frame.value.notna()
+    calendar = frame.id.map(basis)
+    releases = valid & calendar.eq("Releases") & frame.release_verified.eq(True)
+    observations = valid & calendar.isin(["Daily", "Monthly", "Observations"])
+    rows = []
+    for mask, field in [(releases, "actual_release_date"), (observations, "observation_date")]:
+        part = frame.loc[mask & frame[field].notna(), ["id", field, "value"]].copy()
+        part["Date"] = pd.to_datetime(part.pop(field)).dt.normalize()
+        rows.append(part)
+    active = pd.concat(rows, ignore_index=True)
+    duplicate = active.duplicated(["id", "Date"], keep=False)
+    if duplicate.any():
+        ids = ", ".join(active.loc[duplicate, "id"].unique())
+        raise ValueError(f"Multiple values for the same variable and date for {ids}. Check the Parquet.")
     available = set(active.id)
+    print(f"Verified releases: {len(rows[0])} values. Dated observations: {len(rows[1])} values.")
     tmp = path.with_name(path.stem + ".partial.xlsx")
-    colors = ["#165565", "#25466A", "#326555", "#3B5078", "#7A5931", "#594675"]
+    colors = {"Releases": "#165565", "Daily": "#25466A", "Monthly": "#805520",
+              "Observations": "#594675"}
+    order = {"Daily": 0, "Monthly": 1, "Observations": 2, "Releases": 3}
     with Workbook(tmp, {"strings_to_formulas": False, "strings_to_urls": False}) as wb:
         styles = []
         for shade in ("#FFFFFF", "#F1F6F8"):
@@ -513,7 +532,9 @@ def workbook(path, items, frame):
                 wb.add_format({**base, "align": "right", "indent": 1}),
             ))
         names = set()
-        for category, ids in panels.items():
+        for (category, timing), ids in sorted(panels.items(), key=lambda panel: order[panel[0][1]]):
+            if sum(cat == category for cat, _ in panels) > 1:
+                category = f"{timing} - {category}"
             values = [k for k in ids if k in available]
             if not values and available:
                 continue
@@ -529,7 +550,7 @@ def workbook(path, items, frame):
             while name.casefold() in names or name.casefold() == "history":
                 n += 1
                 name = f"{title[:26]} {n}"
-            color = colors[len(names) % len(colors)]
+            color = colors[timing]
             names.add(name.casefold())
             ws = wb.add_worksheet(name)
             ws.set_tab_color(color)
@@ -616,8 +637,8 @@ def main():
     frame = annotate(items, raw, through.isoformat(), ledger)
     save(parquet, frame, ledger)
     sheets, series, count = workbook(excel, items, frame)
-    print(f"Excel includes {count} verified release values across {series} variables and {sheets} categories.")
-    print("Other observations and request history remain in Parquet.")
+    print(f"Excel includes {count} values across {series} variables and {sheets} categories.")
+    print("Reference periods without verified releases and the request history remain in Parquet.")
     print(parquet, excel, sep="\n")
 
 

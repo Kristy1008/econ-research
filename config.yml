@@ -2,9 +2,10 @@
 # Windows dependencies: python -m pip install pandas pyarrow pyyaml xlsxwriter
 # Install blpapi separately from the authorized Bloomberg Desktop distribution.
 # The default run is a short review. Use --start YYYY-MM-DD only for approved history.
-# category controls the Excel tab. Each row is an actual release date. Columns use id.
-# Variables without verified dates are grouped at the right and collapsed.
-# Categories with no verified values are omitted when any other category has data.
+# category controls the Excel tab. Columns use id. See README.md for the date guide.
+# Daily and Monthly tabs use observation_date. Release tabs require actual_release_date.
+# Variables without eligible values are grouped at the right and collapsed.
+# Categories with no eligible values are omitted when any other category has data.
 # priority identifies the requested shortlist in this configuration.
 # Set enabled: false to pause a source. Disabled history stays in the local archive.
 # release = first reported actual plus date verification, period = possibly revised PX_LAST.
@@ -29,7 +30,7 @@ variables:
   priority: true
   anchor: china_headline_pmi
 - id: citi_economic_surprise_index_us
-  category: Release Surprises
+  category: Daily Surprise Indices
   name: Citi US economic surprise index
   kind: index
   frequency: D
@@ -38,7 +39,7 @@ variables:
   previous_id: Citi
   priority: true
 - id: citi_inflation_surprise_global
-  category: Release Surprises
+  category: Monthly Observations
   name: Citi global inflation surprise index
   kind: index
   frequency: M
@@ -55,7 +56,7 @@ variables:
   note: Confirm provider. ECSUSUUS Index is survey surprise, BNPCCIUS Index is a credit cycle. Neither is a universal business cycle.
   priority: true
 - id: fed_fund_futures
-  category: Rates and Credit
+  category: Daily Rates and Credit
   name: Fed funds futures, generic first contract
   kind: market
   frequency: D
@@ -64,7 +65,7 @@ variables:
   note: Proposed front contract price. Confirm tenor and roll. Implied rate is 100 minus price.
   priority: true
 - id: 5y_5y_US_inflation_expectations
-  category: Rates and Credit
+  category: Daily Rates and Credit
   name: US 5y5y forward breakeven
   kind: market
   frequency: D
@@ -73,7 +74,7 @@ variables:
   note: Proposed Treasury breakeven. Confirm whether an inflation swap is intended.
   priority: true
 - id: global_financial_stress
-  category: Rates and Credit
+  category: Daily Volatility and Risk
   name: Global financial stress
   kind: index
   frequency: D
@@ -82,7 +83,7 @@ variables:
   note: Proposed BofA GFSI.
   priority: true
 - id: implied_vol_tsy
-  category: Rates and Credit
+  category: Daily Volatility and Risk
   name: Treasury implied volatility
   kind: index
   frequency: D
@@ -91,7 +92,7 @@ variables:
   note: Proposed MOVE index.
   priority: true
 - id: us_10_yr
-  category: Rates and Credit
+  category: Daily Rates and Credit
   name: US generic 10-year Treasury yield
   kind: market
   frequency: D
@@ -100,7 +101,7 @@ variables:
   previous_id: Y10
   priority: true
 - id: commercial_paper_spread
-  category: Rates and Credit
+  category: Daily Rates and Credit
   name: US 3-month commercial paper spread
   kind: index
   frequency: D
@@ -109,7 +110,7 @@ variables:
   note: Proposed Bloomberg Intelligence series. Confirm benchmark.
   priority: true
 - id: baa_spreads_monthly
-  category: Rates and Credit
+  category: Monthly Observations
   name: US Baa minus 10-year Treasury spread
   kind: derived
   frequency: M
@@ -130,7 +131,7 @@ variables:
   note: Proposed US Senior Loan Officer survey. Reference date is not a publication date.
   priority: true
 - id: us_real_yield
-  category: Rates and Credit
+  category: Daily Rates and Credit
   name: US generic 10-year TIPS yield
   kind: market
   frequency: D
@@ -139,7 +140,7 @@ variables:
   note: Proposed 10-year maturity.
   priority: true
 - id: bofa_flow
-  category: Markets and Sentiment
+  category: Daily Volatility and Risk
   name: BofA GFSI flow
   kind: index
   frequency: D
@@ -148,7 +149,7 @@ variables:
   note: Confirm flow composite versus fund flows.
   priority: true
 - id: bofa_liquidity_risk
-  category: Markets and Sentiment
+  category: Daily Volatility and Risk
   name: BofA GFSI liquidity risk
   kind: index
   frequency: D
@@ -164,7 +165,7 @@ variables:
   note: Confirm survey or market breadth. AAIIBULL Index measures bullish respondents. TRADSENI Index uses stock market highs and lows.
   priority: true
 - id: vix
-  category: Markets and Sentiment
+  category: Daily Volatility and Risk
   name: CBOE volatility index
   kind: market
   frequency: D
@@ -221,7 +222,7 @@ variables:
   note: Confirm universe and momentum formula. MXWO Index with BEST_EBITDA and 1BF supplies a forward level, not a specified momentum rule.
   priority: true
 - id: ebitda_12m_forward_exp_3m
-  category: Global Fundamentals
+  category: Daily Global Estimates
   name: Global forward EBITDA change over three months
   kind: derived
   frequency: D
@@ -232,7 +233,7 @@ variables:
   inputs:
   - world_ebitda_ntm
 - id: world_eps_forecast_3m_change
-  category: Global Fundamentals
+  category: Daily Global Estimates
   name: Global forward EPS change over three months
   kind: derived
   frequency: D
@@ -243,7 +244,7 @@ variables:
   inputs:
   - world_eps_ntm
 - id: world_sales_forecast_3m_change
-  category: Global Fundamentals
+  category: Daily Global Estimates
   name: Global forward SALES change over three months
   kind: derived
   frequency: D
@@ -316,14 +317,14 @@ variables:
   unit: index
   ticker: CPMINDX Index
 - id: baa_spread_daily
-  category: Rates and Credit
+  category: Daily Rates and Credit
   name: US corporate Baa to 10-year spread
   kind: index
   frequency: D
   unit: bp
   ticker: BICLB10Y Index
 - id: world_ebitda_ntm
-  category: Global Fundamentals
+  category: Daily Global Estimates
   name: MSCI World forward EBITDA
   kind: index
   frequency: D
@@ -333,7 +334,7 @@ variables:
   overrides:
     BEST_FPERIOD_OVERRIDE: 1BF
 - id: world_eps_ntm
-  category: Global Fundamentals
+  category: Daily Global Estimates
   name: MSCI World forward EPS
   kind: index
   frequency: D
@@ -343,7 +344,7 @@ variables:
   overrides:
     BEST_FPERIOD_OVERRIDE: 1BF
 - id: world_sales_ntm
-  category: Global Fundamentals
+  category: Daily Global Estimates
   name: MSCI World forward SALES
   kind: index
   frequency: D
@@ -879,7 +880,7 @@ variables:
   unit: USD mn
   ticker: FARBAST Index
 - id: DFF
-  category: Rates and Credit
+  category: Daily Rates and Credit
   name: Federal funds effective rate
   kind: index
   frequency: D
@@ -951,91 +952,91 @@ variables:
   unit: index
   ticker: CHPMINDX Index
 - id: CitiInflation
-  category: Release Surprises
+  category: Monthly Observations
   name: Citi US inflation surprise
   kind: index
   frequency: M
   unit: points
   ticker: CSIIUSD Index
 - id: Bloomberg
-  category: Release Surprises
+  category: Daily Surprise Indices
   name: Bloomberg US economic surprise
   kind: index
   frequency: D
   unit: score
   ticker: ECSURPUS Index
 - id: BEGrowth
-  category: Release Surprises
+  category: Daily Surprise Indices
   name: Bloomberg US growth
   kind: index
   frequency: D
   unit: score
   ticker: BCMPUSGR Index
 - id: BEInflation
-  category: Release Surprises
+  category: Daily Surprise Indices
   name: Bloomberg US inflation
   kind: index
   frequency: D
   unit: score
   ticker: BCMPUSIF Index
 - id: Industry
-  category: Release Surprises
+  category: Daily Surprise Indices
   name: US industry surprise index
   kind: index
   frequency: D
   unit: score
   ticker: ECSUINUS Index
 - id: Housing
-  category: Release Surprises
+  category: Daily Surprise Indices
   name: US housing surprise index
   kind: index
   frequency: D
   unit: score
   ticker: ECSUHOUS Index
 - id: Households
-  category: Release Surprises
+  category: Daily Surprise Indices
   name: US households surprise index
   kind: index
   frequency: D
   unit: score
   ticker: ECSUPEUS Index
 - id: Surveys
-  category: Release Surprises
+  category: Daily Surprise Indices
   name: US surveys surprise index
   kind: index
   frequency: D
   unit: score
   ticker: ECSUSUUS Index
 - id: Retail
-  category: Release Surprises
+  category: Daily Surprise Indices
   name: US retail surprise index
   kind: index
   frequency: D
   unit: score
   ticker: ECSURTUS Index
 - id: Labor
-  category: Release Surprises
+  category: Daily Surprise Indices
   name: US labor surprise index
   kind: index
   frequency: D
   unit: score
   ticker: ECSULBUS Index
 - id: Y2
-  category: Markets and Sentiment
+  category: Daily Rates and Credit
   name: Y2
   kind: market
   frequency: D
   unit: '%'
   ticker: USGG2YR Index
 - id: IG
-  category: Markets and Sentiment
+  category: Daily Rates and Credit
   name: IG
   kind: market
   frequency: D
   unit: '%'
   ticker: LUACOAS Index
 - id: HY
-  category: Markets and Sentiment
+  category: Daily Rates and Credit
   name: HY
   kind: market
   frequency: D
