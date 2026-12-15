@@ -27,6 +27,94 @@ DATES = ["provider_date", "provider_release_date", "reference_period", "observat
          "actual_release_date", "calendar_candidate", "comparison_date"]
 SECTIONS = {"daily": "index", "releases": "release", "calendar_checked": "calendar"}
 
+# Display names only. Keep config IDs stable for cache lookups and report links.
+HEADERS = {
+    # Daily surprise indices
+    "citi_economic_surprise_index_us": "Citi US Economic Surprise Index",
+    "Bloomberg": "Bloomberg US Economic Surprise Index",
+    "BEGrowth": "Bloomberg Economics US Growth Surprise",
+    "BEInflation": "Bloomberg Economics US Inflation Surprise",
+    "Industry": "Bloomberg US Industrial Sector Surprise Index",
+    "Housing": "Bloomberg US Housing and Real Estate Surprise Index",
+    "Households": "Bloomberg US Household Sector Surprise Index",
+    "Surveys": "Bloomberg US Surveys and Business Cycle Surprise Index",
+    "Retail": "Bloomberg US Retail and Wholesale Surprise Index",
+    "Labor": "Bloomberg US Labor Market Surprise Index",
+    # Rates, credit and risk
+    "fed_fund_futures": "Fed Funds Futures Price (Front Month)",
+    "5y_5y_US_inflation_expectations": "US 5-Year Breakeven Inflation Rate 5 Years Forward (%)",
+    "us_10_yr": "US 10-Year Treasury Yield (%)",
+    "commercial_paper_spread": "US 3-Month Commercial Paper Spread (bps)",
+    "us_real_yield": "US 10-Year Treasury Real Yield (TIPS, %)",
+    "baa_spread_daily": "US 10-Year Baa Corporate Bond Spread (bps)",
+    "Y2": "US 2-Year Treasury Yield (%)",
+    "IG": "Bloomberg US Investment Grade Corporate Bond OAS (%)",
+    "HY": "Bloomberg US High Yield Corporate Bond OAS (%)",
+    "global_financial_stress": "BofA Global Financial Stress Index",
+    "implied_vol_tsy": "ICE BofA MOVE Index (US Treasury Implied Volatility)",
+    "bofa_flow": "BofA Global Financial Stress Index - Flows",
+    "bofa_liquidity_risk": "BofA Global Financial Stress Index - Liquidity Risk",
+    "vix": "Cboe VIX Index (S&P 500 Implied Volatility)",
+    # Global estimates
+    "world_ebitda_ntm": "MSCI World Consensus EBITDA (Next 12 Months)",
+    "world_eps_ntm": "MSCI World Consensus Earnings per Share (Next 12 Months)",
+    "world_sales_ntm": "MSCI World Consensus Sales (Next 12 Months)",
+    # Business surveys
+    "ism_manufacturing_pmi": "US ISM Manufacturing PMI",
+    "ism_services_pmi": "US ISM Services PMI",
+    "china_headline_pmi": "China NBS Manufacturing PMI",
+    "ism_orders": "US ISM Manufacturing New Orders Index",
+    "GACDFSA066MSFRBPHI": "Philadelphia Fed Manufacturing Survey - General Activity Index",
+    "BACTSAMFRBDAL": "Dallas Fed Texas Manufacturing Survey - General Business Activity Index",
+    "CONF": "Conference Board US Consumer Confidence Index",
+    "NFIB": "NFIB US Small Business Optimism Index",
+    "EMPIRE": "New York Fed Empire State Manufacturing Survey - General Business Conditions Index",
+    "CHICAGO": "MNI Chicago Business Barometer (Chicago PMI)",
+    "new_export_orders_chinese_pmi": "China NBS Manufacturing PMI - New Export Orders",
+    "ism_inventories": "US ISM Manufacturing Inventories Index",
+    # Inflation
+    "pce_yoy": "US PCE Price Index (YoY %)",
+    "core_pce_yoy": "US Core PCE Price Index (YoY %)",
+    "cpi_yoy": "US Consumer Price Index (CPI, YoY %, NSA)",
+    "core_cpi_yoy": "US Core CPI Excluding Food and Energy (YoY %, NSA)",
+    "CPILFESL": "US Core CPI Excluding Food and Energy (Index Level, SA)",
+    "cpi_mom": "US Consumer Price Index (CPI, MoM %, SA)",
+    "core_cpi_mom": "US Core CPI Excluding Food and Energy (MoM %, SA)",
+    "core_pce_mom": "US Core PCE Price Index (MoM %, SA)",
+    # Growth and activity
+    "ip_mom": "US Industrial Production (MoM %)",
+    "durable_mom": "US Durable Goods New Orders (Preliminary, MoM %)",
+    "orders_mom": "US Factory New Orders (MoM %)",
+    "capex_mom": "US Nondefense Capital Goods Orders Excluding Aircraft (Preliminary, MoM %)",
+    "construction_mom": "US Construction Spending (MoM %)",
+    "TCU": "US Total Capacity Utilization (%)",
+    "CFNAI": "Chicago Fed National Activity Index (CFNAI)",
+    "gdp_advance": "US Real GDP Growth (Advance, QoQ Annualized %)",
+    # Consumption and housing
+    "real_pce_mom": "US Real Personal Consumption Expenditures (MoM %)",
+    "TOTALSA": "US Total Vehicle Sales (Millions, SAAR)",
+    "PERMIT": "US Housing Units Authorized by Building Permits (Preliminary, Thousands, SAAR)",
+    "HOUST": "US Housing Starts (Thousands, SAAR)",
+    "HSN1F": "US New Single-Family Home Sales (Thousands, SAAR)",
+    "retail_mom": "US Retail and Food Services Sales (MoM %)",
+    # Labor
+    "UNRATE": "US Unemployment Rate (U-3, %)",
+    "ICSA": "US Weekly Initial Jobless Claims (Thousands, SA)",
+    "CCSA": "US Weekly Continuing Jobless Claims (Thousands, SA)",
+    "JTSQUR": "US JOLTS Quits Rate (%)",
+    "JTSJOR": "US JOLTS Job Openings Rate (%)",
+    "CIVPART": "US Labor Force Participation Rate (%)",
+    "AWHAETP": "US Average Weekly Hours - All Private Employees",
+    "U6RATE": "US Broad Labor Underutilization Rate (U-6, %)",
+    "payroll_change": "US Nonfarm Payrolls - Monthly Change (Thousands)",
+    "PAYEMS": "US Nonfarm Payrolls - Total Employment (Thousands)",
+    "TEMPHELPS": "US Temporary Help Services Employment (Thousands)",
+    "AHETPI": "US Average Hourly Earnings - Private Production and Nonsupervisory Workers (USD)",
+    # Federal Reserve balance sheet
+    "WALCL": "Federal Reserve Total Assets (USD Millions)",
+    "WRESBAL": "Reserve Balances at Federal Reserve Banks (USD Millions)",
+}
+
 
 class UniqueLoader(yaml.SafeLoader):
     """A repeated ticker ID or category must not silently replace earlier settings."""
@@ -588,7 +676,7 @@ def make_panel(items, frame, start, end):
     return result.reset_index()
 
 
-def workbook(path, items, panel):
+def workbook(path, items, panel, headers):
     """Keep each worksheet on its own observation or release calendar."""
     from xlsxwriter import Workbook
 
@@ -631,14 +719,15 @@ def workbook(path, items, panel):
             ws.freeze_panes(1, 1)
             ws.hide_gridlines(2)
             ws.set_default_row(21)
-            ws.set_row(0, 31)
+            ws.set_row(0, 54)
             header = wb.add_format({"bold": True, "font_color": "#FFFFFF", "bg_color": color,
-                                    "align": "center", "valign": "vcenter"})
+                                    "align": "center", "valign": "vcenter", "text_wrap": True})
             ws.write_string(0, 0, "Date", header)
             ws.set_column(0, 0, 17)
             for j, key in enumerate(columns, 1):
-                ws.write_string(0, j, key, header)
-                ws.set_column(j, j, max(15, len(key) + 6))
+                label = headers[key]
+                ws.write_string(0, j, label, header)
+                ws.set_column(j, j, min(40, max(26, len(label) + 5)))
             if len(data):
                 ws.autofilter(0, 0, len(data), len(columns))
             for i, row in enumerate(data.itertuples(name=None), 1):
@@ -686,11 +775,17 @@ def export(folder, items, panel):
     # must not damage the cache or trigger another historical download.
     path = folder / "economic_data.parquet"
     tmp = path.with_suffix(".parquet.partial")
-    table = pa.Table.from_pandas(panel, preserve_index=False)
-    table = table.replace_schema_metadata({**(table.schema.metadata or {}), PANEL: b"1"})
+    headers = {key: HEADERS.get(key, key.replace("_", " ")) for key in panel if key != "Date"}
+    if len({label.casefold() for label in headers.values()}) != len(headers):
+        raise ValueError("Duplicate export headers. Check HEADERS and config.yml.")
+    table = pa.Table.from_pandas(panel.rename(columns=headers), preserve_index=False)
+    # Keep a machine-readable lookup for research scripts without extra columns or tabs.
+    column_ids = {label: key for key, label in headers.items()}
+    table = table.replace_schema_metadata({**(table.schema.metadata or {}), PANEL: b"1",
+                                           b"econ_column_ids": json.dumps(column_ids).encode()})
     pq.write_table(table, tmp, compression="zstd")
     excel = folder / "economic_data.xlsx"
-    sheets = workbook(excel, items, panel)
+    sheets = workbook(excel, items, panel, headers)
     tmp.replace(path)
     print(f"{len(panel)} dates, {len(panel.columns) - 1} variables, {sheets} Excel tabs.")
     print(path, excel, sep="\n")
