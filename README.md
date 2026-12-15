@@ -2,6 +2,10 @@
 
 [Run locally](#run-locally) · [Collector](pull_data.py) · [Variable settings](config.yml) · [Full series directory](#series-directory)
 
+**[Review all 147 variables](docs/release-date-review.md)** · **[Download the Excel checklist](https://github.com/Kristy1008/econ-research/raw/refs/heads/main/docs/Release_Date_Review.xlsx)**
+
+The review separates verified releases, daily observations, monthly labels, publication lags and unresolved mappings. Each variable has a specific check. Save a working copy of the Excel template under `data/review/` before adding private notes or Bloomberg evidence.
+
 **For daily economic surprises, open the first tab, `Daily Surprise Indices`.** For MOVE and VIX, open `Daily Volatility and Risk`. For a single announcement such as payrolls versus the survey median, open `Release Surprises`.
 
 Every sheet has a `Date` column, one column per variable and numeric values. The tab tells you which date is used. Missing cells stay blank, even when another series has a value that day. A published zero stays zero.
