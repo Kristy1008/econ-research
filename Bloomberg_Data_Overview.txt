@@ -1,0 +1,103 @@
+BLOOMBERG DATA COVERAGE | US EQUITY STRATEGY
+15 December 2026  |  pull_data.py and config.yml  |  75 series in 10 tabs
+
+We can compare inflation, hiring and spending with market expectations and
+financing conditions. The largest gaps for January are AI versus other
+investment, real household income and sector activity.
+
+Each tab answers one economic question. Daily observations and periodic
+releases are separate so readers can see when information became available.
+
+
+DAILY OBSERVATIONS  |  27 series
+
+01  Daily Surprise Indices  (10)
+    Citi and Bloomberg measure how US data compare with expectations.
+    Growth, inflation and sector breakdowns show where surprises originate.
+    Even slowing growth can beat expectations.
+
+02  Daily Rates and Credit  (9)
+    Fed funds futures, Treasury yields and breakevens track expected policy
+    and inflation. Commercial paper and corporate spreads help isolate
+    borrowing pressure beyond changes in government yields.
+
+03  Daily Volatility and Risk  (5)
+    Compare equity volatility (VIX), Treasury volatility (MOVE) and BofA
+    stress, flows and liquidity risk to see how widely stress has spread.
+
+04  Daily Global Estimates  (3)
+    MSCI World forward sales, EBITDA and EPS show whether revenue and profit
+    expectations move together. Changes also reflect the rolling 12-month horizon.
+
+
+ECONOMIC RELEASES  |  48 series
+
+05  Business Surveys  (12)
+    US ISM, China PMI, regional Fed surveys, Chicago PMI and confidence surveys
+    capture early shifts in demand. Compare orders with inventories to assess
+    whether manufacturers may need to increase production.
+
+06  Inflation  (8)
+    Compare monthly and annual CPI and PCE inflation to detect acceleration.
+    Core measures help separate persistent pressure from food and energy moves.
+
+07  Growth and Activity  (8)
+    Orders, industrial output, capacity use and construction test whether
+    survey signals translate into activity. Chicago Fed national activity
+    and advance real GDP provide broader checks.
+
+08  Consumption and Housing  (6)
+    Real spending and retail sales track current demand. Vehicles, permits,
+    housing starts and new home sales show how rate-sensitive purchases fare.
+
+09  Labor  (12)
+    Payrolls, hours, earnings, claims, openings, quits, participation and
+    unemployment help distinguish slower hiring from rising layoffs.
+
+10  Rates and Credit  (2)
+    Weekly Fed assets and bank reserves measure balance sheet liquidity.
+    Compare them with daily funding spreads to see if borrowing costs respond.
+
+
+COVERAGE OF THE 31-ITEM WATCHLIST
+
+14  Directly covered, including Citi US economic surprises, China PMI new
+    export orders, both US ISM PMIs and key rates, credit and risk indicators.
+
+ 6  Inputs available, calculation required
+    Monthly Baa spread, ISM new orders divided by inventories, smoothed
+    initial claims and three-month changes in MSCI World forward EBITDA,
+    EPS and sales. The script exports the underlying series only.
+
+11  Missing or awaiting definition
+    - Citi global inflation surprise, US cycle indicator, US credit standards,
+      US equity sentiment and real US personal income.
+    - Five TRMI series covering global equity fundamentals in news and social
+      media, global equity emotion and uncertainty in news, and US emotion
+      in social media.
+    - World EBITDA momentum needs a definition distinct from the three-month
+      change in forward EBITDA.
+
+
+PRIORITIES FOR JANUARY
+
+1. AI and other investment. Add data centers, information equipment, software
+   and total business investment. Equipment and software include non-AI uses.
+   Track OpenRouter token volume and effective price separately as platform demand.
+2. Purchasing power. Compare real disposable income and real wages with spending.
+3. Sectors. Pair industry output and payrolls with S&P 500 and sector forward
+   EPS and P/E. The current consensus estimates cover MSCI World.
+
+
+DATE AND COVERAGE LIMITS
+
+27 series use daily observation dates. For 41 releases, Bloomberg's actual
+value and release date must agree across two historical queries. Seven more
+use Bloomberg release lists, a one-day tolerance and additional checks.
+These seven use PX_LAST values that may include revisions. Blanks stay blank.
+
+In the two-year export through 14 December 2026, total payroll employment,
+temporary help employment and hourly earnings each have only one qualifying
+observation. Use the separate monthly payroll change series for hiring trends.
+ISM inventories have 13 observations. Calculate the orders-to-inventories
+ratio only when both inputs come from the same report.
