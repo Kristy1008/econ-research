@@ -1,0 +1,12 @@
+# Local Bloomberg data, caches, workbooks and credentials
+data/
+*.parquet
+*.parq
+*.xlsx
+*.partial
+*.csv
+*.log
+.env*
+.venv/
+__pycache__/
+*.pyc
