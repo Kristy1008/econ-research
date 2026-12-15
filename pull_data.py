@@ -3,7 +3,9 @@ pyyaml and xlsxwriter. Use python pull_data.py --plan to inspect the scope offli
 Run python pull_data.py to update the two local files. For category edits use
 python pull_data.py --offline. Override the location with --output-dir PATH.
 The Parquet is the durable cache. Filter record_type == 'data' for current definitions.
-Date checks and superseded observations stay available for audit. Never publish outputs.
+Excel uses only release_verified rows and actual_release_date, with numeric values
+on release days. Parquet retains other observations, date checks and earlier versions.
+Read the request ledger with read(parquet_path)[1]. Never publish outputs.
 """
 import argparse
 from collections import defaultdict
@@ -255,7 +257,7 @@ def plan(items, ledger, raw, start, end, retry):
                     a = max(a, start)
                 jobs.append((r, layout, a, b))
     if held:
-        print("Held after provider errors. Inspect Requests before --retry-failed:", ", ".join(sorted(held)))
+        print("Held after provider errors. Inspect the Parquet request ledger before --retry-failed:", ", ".join(sorted(held)))
     return jobs
 
 
@@ -412,7 +414,7 @@ def annotate(items, raw, end, ledger=()):
             output.extend(derived)
     frame = pd.DataFrame(output, columns=COLUMNS)
     frame["release_verified"] = frame.record_type.eq("data") & frame.actual_release_date.notna()
-    return frame.sort_values(["category", "id", "provider_date", "layout", "version"],
+    return frame.sort_values(["actual_release_date", "category", "id", "provider_date", "layout", "version"],
                              kind="stable", ignore_index=True)
 
 
@@ -477,114 +479,84 @@ def calculate(r, series, end):
     return result
 
 
-def workbook(path, items, frame, ledger, end):
-    groups = defaultdict(list)
-    for q in frame.to_dict("records"):
-        if q["record_type"] == "data":
-            groups[q["id"]].append(q)
-    review, tabs = [], defaultdict(list)
-    for k, r in items.items():
-        data = sorted(groups[k], key=lambda v: v["provider_date"])
-        last = data[-1] if data else {}
-        if not r.get("enabled", True):
-            status = "Disabled"
-        elif r["kind"] == "pending":
-            status = "Needs mapping"
-        else:
-            status = last.get("date_status", "No usable observations")
-        inputs = r.get("inputs", [])
-        review.append({"Variable": k, "Category": r["category"], "Status": status,
-                       "Ticker or inputs": r.get("ticker", ", ".join(inputs)), "Definition": r["name"],
-                       "Frequency": r["frequency"], "Unit": r["unit"], "Rows": len(data),
-                       "Verified dates": sum(pd.notna(p["actual_release_date"]) for p in data),
-                       "Latest value": last.get("value"), "Reference period": last.get("reference_period"),
-                       "Actual release": last.get("actual_release_date"), "Observation date": last.get("observation_date"),
-                       "Field or calculation": r.get("op") or (", ".join(request_spec(r, "source")[0]) if r.get("ticker") else ""),
-                       "Overrides": json.dumps(r.get("overrides", {})), "Review notes": r.get("note", ""),
-                       "Previous ID": r.get("previous_id", k if not r.get("priority") else ""),
-                       "Priority": bool(r.get("priority"))})
-        for p in data or [{}]:
-            tabs[r["category"]].append({"Variable": k, "Reference period": p.get("reference_period"),
-                "Actual release": p.get("actual_release_date"), "Observation date": p.get("observation_date"),
-                "Value": p.get("value"), "Units": r["unit"], "Date status": p.get("date_status", status),
-                "Bloomberg date": p.get("provider_release_date"), "Check value": p.get("check_value"),
-                "Calendar candidate": p.get("calendar_candidate"), "Anchor": r.get("anchor"),
-                "Median": p.get("survey_median"), "Responses": p.get("survey_n"),
-                "Comparison date": p.get("comparison_date"), "Ticker": r.get("ticker"),
-                "Field or formula": p.get("formula") if inputs else p.get("field"), "Collected UTC": p.get("collected_utc")})
-    rules = [
-        ("Through", end),
-        ("Review scope", "Priority review lists requested variables first. Inventory includes sources, calculations, alternative definitions and unresolved requests."),
-        ("Source", "Bloomberg Desktop API only. Check every proposed field, tenor, unit, universe and transformation against the intended specification."),
-        ("Reference period", "Period covered by the indicator, exactly as indexed by Bloomberg. It is not the release date."),
-        ("Actual release", "Historical ACTUAL_RELEASE with ECO_RELEASE_DT must match a second history by release date and value. Date only, without an intraday execution assumption."),
-        ("Verification", "Both histories are from Bloomberg. They can share vendor errors. No independent agency verification or immutable vintage is implied."),
-        ("Calendar candidate", "A related release for the identical reference period. For review only. Never used to fill Actual release."),
-        ("Observation date", "Date of the market price, index or analyst estimate. Publication time and historical availability are not guaranteed."),
-        ("Derived releases", "Latest verified release of every input. No date is assigned if any input lacks verification."),
-        ("Periods", "PX_LAST can contain revisions. Data without release evidence are for review, not historical release signals."),
-        ("Survey gaps", "Actual less median with at least five replies and identical medians in both layouts. Historical poll snapshots may change."),
-        ("Monthly mean", "Completed month only. At least 15 readings with coverage near both boundaries. Not an official monthly print."),
-        ("Change over 3 months", "100 times current divided by past minus one in percentage terms. Past is at or before three calendar months ago with a seven-day tolerance."),
-        ("Parquet", "Use record_type = data for the active rows. Date checks, conflicting versions and archived mappings remain separate. Keep the original file and its schema metadata."),
-        ("Conflicts", "Two versions of the same source key are quarantined. Check the audit rows before using those observations."),
-        ("Requests", "Failed requests are held for review. Use --retry-failed after fixing permissions. Empty intervals are recorded. No non-Bloomberg fallback."),
-    ]
-    tmp = path.with_name(path.stem + ".partial.xlsx")
-    with pd.ExcelWriter(tmp, engine="xlsxwriter", engine_kwargs={"options": {
-        "strings_to_formulas": False, "strings_to_urls": False}}) as writer:
-        wb = writer.book
-        head = wb.add_format({"bg_color": "#123449", "font_color": "#FFFFFF", "bold": True, "valign": "vcenter"})
-        note = wb.add_format({"text_wrap": True, "valign": "vcenter"})
-        warn = wb.add_format({"bg_color": "#FFF0CC", "font_color": "#83410B"})
-        ok = wb.add_format({"bg_color": "#DAF3EA", "font_color": "#11654F"})
-        used = set()
+def workbook(path, items, frame):
+    """Export sparse release panels. Never substitute vendor periods or quote dates."""
+    from xlsxwriter import Workbook
 
-        def sheet(name, rows, color="#228277"):
-            name = re.sub(r"[\[\]:*?/\\]", " ", name).strip(" '")[:31] or "Series"
-            base, i = name, 1
-            while name.casefold() in used:
-                i += 1
-                name = base[:26] + " " + str(i)
-            used.add(name.casefold())
-            v = pd.DataFrame(rows)
-            if v.empty:
-                v = pd.DataFrame([{"Status": "No entries"}])
-            if len(v) >= 1048576:
-                raise ValueError("Excel row limit. Split the category in config.yml and run --offline.")
-            for field in ("Reference period", "Actual release", "Observation date", "Bloomberg date",
-                          "Calendar candidate", "Comparison date", "start", "end"):
-                if field in v:
-                    v[field] = pd.to_datetime(v[field]).dt.date
-            v.to_excel(writer, sheet_name=name, index=False)
-            ws = writer.sheets[name]
-            ws.freeze_panes(1, 1)
+    active = frame.loc[
+        frame.record_type.eq("data") & frame.release_verified.eq(True)
+        & frame.actual_release_date.notna() & frame.value.notna(),
+        ["id", "actual_release_date", "value"]
+    ].copy()
+    active["Date"] = pd.to_datetime(active.actual_release_date).dt.normalize()
+    duplicate = active.duplicated(["id", "Date"], keep=False)
+    if duplicate.any():
+        ids = ", ".join(active.loc[duplicate, "id"].unique())
+        raise ValueError(f"Multiple values on the same release date for {ids}. Check the Parquet.")
+    panels = defaultdict(list)
+    for k, r in items.items():
+        if r.get("enabled", True):
+            panels[r["category"]].append(k)
+    if not panels:
+        raise ValueError("Enable at least one variable in the configuration.")
+
+    available = set(active.id)
+    tmp = path.with_name(path.stem + ".partial.xlsx")
+    colors = ["#165565", "#25466A", "#326555", "#3B5078", "#7A5931", "#594675"]
+    with Workbook(tmp, {"strings_to_formulas": False, "strings_to_urls": False}) as wb:
+        styles = []
+        for shade in ("#FFFFFF", "#F1F6F8"):
+            base = {"font_name": "Calibri", "font_size": 11, "font_color": "#18394A",
+                    "bg_color": shade, "valign": "vcenter"}
+            styles.append((
+                wb.add_format({**base, "num_format": "yyyy-mm-dd", "align": "center"}),
+                wb.add_format({**base, "align": "right", "indent": 1}),
+            ))
+        names = set()
+        for category, ids in panels.items():
+            values = [k for k in ids if k in available]
+            if not values and available:
+                continue
+            # Keep blank headings together and collapsed so the visible panel stays compact.
+            empty = [k for k in ids if k not in available]
+            columns = values + empty
+            data = active[active.id.isin(values)].pivot(index="Date", columns="id", values="value")
+            data = data.reindex(columns=values).sort_index()
+            if len(data) >= 1048576 or len(columns) >= 16384:
+                raise ValueError(f"Split {category} in config.yml and run --offline.")
+            title = re.sub(r"[\[\]:*?/\\]", " ", category).strip()[:31].strip("'") or "Series"
+            name, n = title, 1
+            while name.casefold() in names or name.casefold() == "history":
+                n += 1
+                name = f"{title[:26]} {n}"
+            color = colors[len(names) % len(colors)]
+            names.add(name.casefold())
+            ws = wb.add_worksheet(name)
             ws.set_tab_color(color)
+            ws.freeze_panes(1, 1)
             ws.hide_gridlines(2)
-            ws.autofilter(0, 0, len(v), len(v.columns)-1)
-            ws.set_row(0, 30)
-            ws.set_default_row(40 if name in ("Priority review", "Inventory", "Date rules") else 18)
-            for j, c in enumerate(v.columns):
-                ws.write(0, j, c, head)
-                width = {"Variable": 61, "Definition": 45, "Review notes": 57, "Interpretation": 100,
-                         "Category": 28, "Status": 33, "Date status": 33, "Ticker or inputs": 30,
-                         "Collected UTC": 31, "Field or calculation": 38, "Field or formula": 36,
-                         "fields": 48, "id": 40, "detail": 36, "stream": 29}.get(c, max(17, len(c)+3))
-                ws.set_column(j, j, width, note if c in ("Definition", "Review notes", "Interpretation", "Field or calculation") else None)
-                if c in ("Status", "Date status"):
-                    for token, fmt in [("Latest verified", ok), ("cross-checked", ok), ("Needs", warn),
-                                       ("unverified", warn), ("Period only", warn), ("mismatch", warn), ("No ", warn)]:
-                        ws.conditional_format(1, j, len(v), j, {"type": "text", "criteria": "containing", "value": token, "format": fmt})
-        sheet("Priority review", [r for r in review if r["Priority"]], "#C48024")
-        sheet("Inventory", review, "#163957")
-        sheet("Date rules", [{"Term": k, "Interpretation": v} for k, v in rules], "#163957")
-        for category, rows in tabs.items():
-            sheet(category, rows)
-        sheet("Exceptions", frame[frame.record_type.eq("conflict") | frame.date_status.isin(
-            ["Actual mismatch", "No calendar match", "Missing historical release date", "Missing period match",
-             "Ambiguous release", "Beyond cutoff", "Before reference period"])], "#B85032")
-        sheet("Requests", ledger, "#163957")
+            ws.set_default_row(21)
+            ws.set_row(0, 31)
+            header = wb.add_format({"bold": True, "font_color": "#FFFFFF", "bg_color": color,
+                                    "align": "center", "valign": "vcenter"})
+            ws.write_string(0, 0, "Date", header)
+            ws.set_column(0, 0, 17)
+            for j, key in enumerate(columns, 1):
+                ws.write_string(0, j, key, header)
+                options = {"level": 1, "hidden": True} if values and j > len(values) else {}
+                ws.set_column(j, j, max(15, len(key) + 6), None, options)
+            if len(data):
+                ws.autofilter(0, 0, len(data), len(values))
+            for i, row in enumerate(data.itertuples(name=None), 1):
+                date_fmt, value_fmt = styles[(i - 1) % 2]
+                ws.write_datetime(i, 0, row[0].to_pydatetime(), date_fmt)
+                for j, value in enumerate(row[1:], 1):
+                    if pd.isna(value):
+                        ws.write_blank(i, j, None, value_fmt)
+                    else:
+                        ws.write_number(i, j, float(value), value_fmt)
     tmp.replace(path)
+    return len(names), len(available), len(active)
 
 
 def main():
@@ -643,11 +615,9 @@ def main():
             raise
     frame = annotate(items, raw, through.isoformat(), ledger)
     save(parquet, frame, ledger)
-    workbook(excel, items, frame, ledger, through.isoformat())
-    active = frame[frame.record_type.eq("data")]
-    print(f"{active.id.nunique()} populated series, {len(active)} observations, "
-          f"{active.actual_release_date.notna().sum()} with verified release dates.")
-    print("Review Priority review, Exceptions and Requests before use.")
+    sheets, series, count = workbook(excel, items, frame)
+    print(f"Excel includes {count} verified release values across {series} variables and {sheets} categories.")
+    print("Other observations and request history remain in Parquet.")
     print(parquet, excel, sep="\n")
 
 
