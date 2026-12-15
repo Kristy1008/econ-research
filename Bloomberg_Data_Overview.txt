@@ -1,12 +1,20 @@
 BLOOMBERG DATA COVERAGE | US EQUITY STRATEGY
 15 December 2026  |  pull_data.py and config.yml  |  75 series in 10 tabs
 
-We can compare inflation, hiring and spending with market expectations and
-financing conditions. The largest gaps for January are AI versus other
-investment, real household income and sector activity.
+JANUARY QUESTION
 
-Each tab answers one economic question. Daily observations and periodic
-releases are separate so readers can see when information became available.
+Is investment strength spreading beyond AI, and can household spending hold
+up if inflation accelerates? The answers matter for how widely earnings can
+grow across sectors. Rising real yields could still compress valuations.
+
+Use The Conference Board's US Leading Economic Index (LEI) to assess the
+business cycle. Show six indicators alongside it to explain which parts of
+the economy are driving the result. A single average could hide a technology
+boom alongside weakening household demand.
+
+The 10 tabs below organize Bloomberg data by subject and timing. The six
+research groups proposed later reorganize those inputs by economic question.
+The collector exports observations. Scores and forecasts are separate work.
 
 
 DAILY OBSERVATIONS  |  27 series
@@ -79,14 +87,127 @@ COVERAGE OF THE 31-ITEM WATCHLIST
       change in forward EBITDA.
 
 
-PRIORITIES FOR JANUARY
+HOW THE US LEI COMPARES WITH OUR DATA
 
-1. AI and other investment. Add data centers, information equipment, software
-   and total business investment. Equipment and software include non-AI uses.
-   Track OpenRouter token volume and effective price separately as platform demand.
-2. Purchasing power. Compare real disposable income and real wages with spending.
-3. Sectors. Pair industry output and payrolls with S&P 500 and sector forward
-   EPS and P/E. The current consensus estimates cover MSCI World.
+The LEI looks for turning points. The Coincident Economic Index (CEI) checks
+current conditions through jobs, income, sales and output. Our household
+groups are closer to the CEI. We split investment to measure concentration
+and separate inflation because higher prices can lift nominal sales while
+reducing purchasing power. [1]
+
+In October 2026 the LEI fell 0.3% but its six-month change was +0.1%.
+Permits weakened while the yield spread helped. Our follow-up question is
+whether weakness in housing also appears in hiring and real spending. [2]
+
+
+Ten LEI components compared with the current pull [1, 2]
+
+    Official input                  Coverage and next step
+    ------------------------------  ------------------------------------------
+ 1  Manufacturing workweek          Add factory hours. Private hours are broader.
+ 2  New unemployment claims         Average weekly claims by month. Invert sign.
+ 3  Orders for consumer goods       Add this breakdown. Total factory orders
+    and materials                   include other types of demand.
+ 4  ISM manufacturing new orders    Available separately from headline PMI.
+ 5  Nondefense capital goods        Preliminary monthly growth available.
+    orders excluding aircraft       Check the level, units and release vintage.
+ 6  Residential permits             Available. Approvals precede construction.
+ 7  S&P 500 prices                  Add as an equity benchmark.
+ 8  Leading Credit Index            Missing. Spreads cover only part of credit.
+ 9  Ten-year yield less fed funds   Add the effective funds rate. Front-month
+                                    futures differ from the overnight rate.
+10  Household business outlook      Add expectations. Headline confidence
+                                    also reflects current conditions.
+
+Obtain dated releases of the published LEI for comparison. It is absent
+from this export. Substituting related series could change turning dates.
+
+
+HOW TO BUILD THE SIX GROUPS
+
+Select each input for its economic meaning, reliable release dates and
+history across cycles. Use orders to gauge intentions, production to measure
+delivery and spending to confirm demand. Keep surprises, rates and risk
+separate so we can tell stronger demand from unexpectedly good news or a
+fall in financing costs.
+
+A. AI infrastructure | Is the build-out broadening?
+   Add data center construction, semiconductor production and computer output.
+   Construction tracks physical capacity and output tracks hardware. Recalculate
+   without construction to test dependence on one category. Separately track
+   OpenRouter paid tokens, spending and effective price per token. Usage can
+   rise as prices fall. Platform demand is only a partial view of AI use. [4]
+
+B. Other investment | Are more businesses expanding?
+   Use capital goods orders as an early signal. Add construction outside data
+   centers and equipment output excluding high technology and vehicles. The
+   latter reduces auto-cycle noise but omits some genuine investment.
+   For a quarterly check, subtract data centers from nominal private
+   nonresidential investment. Repeat after also excluding information equipment
+   and software. Show both estimates because these categories have non-AI
+   uses. Compare dollar amounts on a common basis before scoring growth. [3]
+
+C. Consumption | What are households cutting back on?
+   Start with real spending. Split it into durable goods, nondurables and
+   services to distinguish postponable purchases from recurring demand.
+   Once the parts enter the score, use the total only as a cross-check.
+
+D. Income | Can spending continue at this pace?
+   Add real disposable income for household resources after taxes and transfers,
+   and inflation-adjusted wage and salary income for earnings from work.
+   If spending outpaces both, check saving and borrowing for signs of strain.
+
+E. Employment | Are firms cutting hours before headcount?
+   Pair monthly payroll changes with average weekly hours. Shorter hours can
+   reduce pay before jobs disappear. Rising initial claims flag layoffs and
+   continuing claims help gauge difficulties finding work. Reverse the sign
+   of claims so higher scores indicate strength. Add temporary jobs once
+   history permits.
+
+F. Inflation | Is pressure accelerating across measures?
+   Start with monthly core CPI and core PCE inflation. CPI gives an earlier
+   read and PCE covers a different spending mix. Show headline inflation for
+   food and energy exposure. Use annual rates as context to avoid counting
+   the same price series twice.
+
+Sector extension
+   Compare chip output with technology sales, machinery orders with industrial
+   earnings and vehicle demand with consumer discretionary earnings. Expand to
+   all 11 sectors using industry output or payrolls. US activity captures only
+   part of the demand facing global companies.
+
+
+SCORING AND VALIDATION
+
+The Conference Board uses symmetric monthly changes for many levels
+and distinct treatments for spreads and survey indexes. It balances
+contributions using inverse volatility, adjusts the trend against the CEI,
+chains the monthly changes and estimates some late inputs. [1, 2]
+
+For our groups, measure the annualized three-month pace of a positive level
+as 400 x ln(current level / level three months ago). For monthly percentage
+changes, first compound three observations to recover the growth ratio.
+Use a three-month average for payroll changes. Track surveys and spreads
+in their own units. Acceleration compares pace with the prior three months.
+
+For each component, subtract its prior 60-month mean and divide by its prior
+standard deviation, requiring 36 observations. Standardize pace and acceleration
+separately. Cap scores at +/-3 and average within groups using equal weights
+so contributions are easy to explain. A negative pace score means below-normal
+growth. Check the raw rate to see whether activity actually contracted.
+
+The current two-year pull is too short for that rule. Extend verified histories
+first. Keep incomplete groups blank and compare the latest common month.
+For a robustness check, build an LEI-style alternative with inverse-volatility
+weights on monthly changes. Show how many inputs are improving and whether
+the conclusion survives removing the largest contributor.
+
+To test the equity link, add S&P 500 and sector forward EPS and P/E. Forecast their
+three- and six-month changes on identical dates with an expanding sample.
+Start with forward P/E, price momentum and EPS momentum. Add the published LEI,
+then one group at a time. Keep stocks outside our activity scores because
+the LEI already includes them. Compare forecast errors, missed turns, false
+alarms and warning time. Whether the groups improve on the LEI is untested.
 
 
 DATE AND COVERAGE LIMITS
@@ -101,3 +222,24 @@ temporary help employment and hourly earnings each have only one qualifying
 observation. Use the separate monthly payroll change series for hiring trends.
 ISM inventories have 13 observations. Calculate the orders-to-inventories
 ratio only when both inputs come from the same report.
+
+For historical tests, preserve the economic reference period and the first
+verified publication date together. Compute growth across economic periods
+and make it available only after all required inputs have been released.
+Keep revised histories in descriptive charts unless first releases are known.
+
+
+SOURCES
+
+[1] The Conference Board | US LEI components and construction
+https://www.conference-board.org/topics/us-leading-indicators
+https://www.conference-board.org/data/bci/index.cfm?id=2154
+
+[2] The Conference Board | October 2026 results, released 19 November 2026
+https://www.conference-board.org/pdf_free/press/US%20LEI%20Technical%20Notes%20-%20November%202026.pdf
+
+[3] Federal Reserve Bank of St. Louis | Measuring AI-related investment
+https://www.stlouisfed.org/on-the-economy/2026/jan/tracking-ai-contribution-gdp-growth
+
+[4] OpenRouter | Platform usage, prices and spending
+https://openrouter.ai/state-of-ai
