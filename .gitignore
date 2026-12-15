@@ -5,6 +5,7 @@ data/
 *.xlsx
 *.partial
 *.csv
+!/issuer_dates.csv
 *.log
 .env*
 .venv/

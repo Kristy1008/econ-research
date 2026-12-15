@@ -2,6 +2,10 @@
 
 [Download the Excel checklist](https://github.com/Kristy1008/econ-research/raw/refs/heads/main/docs/Release_Date_Review.xlsx) · [Configuration](../config.yml) · [Collector](../pull_data.py) · [Series directory](../README.md#series-directory)
 
+> **Historical review.** See the [December 15 release date audit](release-date-audit.md) for the previous 82-column snapshot. The [current date decisions](date-comparison.md) cover the new export.
+
+## Original scope
+
 **147 variables · 86 in the export schema · 61 held out**
 
 Review prepared December 14, 2026 for the [collector and configuration at bfa82e7](https://github.com/Kristy1008/econ-research/tree/bfa82e7c0c4a8f57c8d22eca8aa3d3cc73ba8abc).

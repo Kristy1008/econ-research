@@ -1,9 +1,7 @@
 # Save this file and run pull_data.py. Dates are inclusive.
-start_date: 2026-08-10
+start_date: 2024-12-15
 end_date: auto  # Or YYYY-MM-DD. Auto uses the previous completed weekday.
 output_dir: data
-
-# Section sets the date rule. Category sets the Excel tab. Each line is column ID: Bloomberg ticker.
 
 # Daily observations
 daily:
@@ -25,7 +23,6 @@ daily:
     commercial_paper_spread: BICLUSSP Index
     us_real_yield: USGGT10Y Index
     baa_spread_daily: BICLB10Y Index
-    DFF: FEDL01 Index
     Y2: USGG2YR Index
     IG: LUACOAS Index
     HY: LF98OAS Index
@@ -39,12 +36,6 @@ daily:
     world_ebitda_ntm: {ticker: MXWO Index, field: BEST_EBITDA, overrides: {BEST_FPERIOD_OVERRIDE: 1BF}}
     world_eps_ntm: {ticker: MXWO Index, field: BEST_EPS, overrides: {BEST_FPERIOD_OVERRIDE: 1BF}}
     world_sales_ntm: {ticker: MXWO Index, field: BEST_SALES, overrides: {BEST_FPERIOD_OVERRIDE: 1BF}}
-
-# Monthly index observations
-monthly:
-  Monthly Observations:
-    citi_inflation_surprise_global: CSIIGL Index
-    CitiInflation: CSIIUSD Index
 
 # Verified economic releases. Monthly unless W or Q is specified.
 releases:
@@ -70,9 +61,9 @@ releases:
     core_pce_mom: PCE CMOM Index
   Growth and Activity:
     ip_mom: IP CHNG Index
-    durable_mom: DGNOCHNG Index
+    durable_mom: {ticker: DGNOCHNG Index, overrides: {RELEASE_STAGE_OVERRIDE: P}}
     orders_mom: TMNOCHNG Index
-    capex_mom: CGNOXAI% Index
+    capex_mom: {ticker: CGNOXAI% Index, overrides: {RELEASE_STAGE_OVERRIDE: P}}
     construction_mom: CNSTTMOM Index
     TCU: CPTICHNG Index
     CFNAI: CFNAI Index
@@ -80,7 +71,7 @@ releases:
   Consumption and Housing:
     real_pce_mom: PCE CHNC Index
     TOTALSA: SAARTOTL Index
-    PERMIT: NHSPATOT Index
+    PERMIT: {ticker: NHSPATOT Index, overrides: {RELEASE_STAGE_OVERRIDE: P}}
     HOUST: NHSPSTOT Index
     HSN1F: NHSLTOT Index
     retail_mom: RSTAMOM Index
@@ -95,106 +86,17 @@ releases:
     U6RATE: USUDMAER Index
     payroll_change: NFP TCH Index
 
-# Calculated locally. Survey inputs are requested automatically.
-formulas:
-  Monthly Observations:
-    baa_spreads_monthly: monthly_mean(baa_spread_daily)
-  Daily Global Estimates:
-    ebitda_12m_forward_exp_3m: change_3m(world_ebitda_ntm)
-    world_eps_forecast_3m_change: change_3m(world_eps_ntm)
-    world_sales_forecast_3m_change: change_3m(world_sales_ntm)
-  Business Surveys:
-    ism_neworders_over_inventories: ratio(ism_orders, ism_inventories)
-  Labor:
-    us_jobless_claims_sa_smoothed: ma4(ICSA)
-  Consumption and Housing:
-    us_real_personal_income: deflate(personal_income, PCEPI)
-  Release Surprises:
-    EvtCPI: surprise(cpi_mom)
-    EvtClaims: surprise(ICSA)
-    EvtCoreCPI: surprise(core_cpi_mom)
-    EvtCorePCE: surprise(core_pce_mom)
-    EvtGDP: surprise(gdp_advance)
-    EvtJoblessRate: surprise(UNRATE)
-    EvtManufacturing: surprise(ism_manufacturing_pmi)
-    EvtPayroll: surprise(payroll_change)
-    EvtSales: surprise(retail_mom)
-    EvtServices: surprise(ism_services_pmi)
-
-# No verified publication date. Retain in the audit cache only.
-period_only:
-  Business Surveys:
-    new_export_orders_chinese_pmi: {ticker: CPMINEXO Index, anchor: china_headline_pmi}
-    ism_inventories: {ticker: NAPMINV Index, anchor: ism_manufacturing_pmi}
+# PX_LAST is allowed only for dates in issuer_dates.csv within one calendar day.
+# Unlisted periods stay blank. For maintenance see docs/date-comparison.md.
+calendar_checked:
   Rates and Credit:
-    us_credit_standards: SLDETIGT Index
-    TOTLL: ALCBLOAN Index
-    BUSLOANS: ALCBC&IL Index
-    DRSDCILM: USDEC&IL Index
-    CLSACBW027SBOG: ALCBLLCN Index
-    REALLN: ALCBRLES Index
-    DRCCLACBS: USDECRED Index
-    M2SL: M2 Index
-    DPSACBW027SBOG: ALCLDEPO Index
     WALCL: FARBAST Index
     WRESBAL: FARBRBFB Index
-  Consumption and Housing:
-    personal_income: {ticker: PITL Index, anchor: pce_yoy}
-    PCEC96: {ticker: PCE CONC Index, anchor: real_pce_mom}
-    DSPIC96: {ticker: PIDSDCWT Index, anchor: pce_yoy}
-    RSAFS: {ticker: RSTATOTL Index, anchor: retail_mom}
-    PSAVERT: {ticker: PIDSDPS Index, anchor: pce_yoy}
-  Growth and Activity:
-    INDPRO: {ticker: IP Index, anchor: ip_mom}
-    DGORDER: {ticker: DGNOTOT Index, anchor: durable_mom}
-    AMTMNO: {ticker: TMNOTOT Index, anchor: orders_mom}
-    HTRUCKSSAAR: USASHVTK Index
-    TTLCONS: {ticker: CNSTTOTA Index, anchor: construction_mom}
-    IPMAN: {ticker: IPMG Index, anchor: ip_mom}
-    IPUTIL: {ticker: IPMUUTIL Index, anchor: ip_mom}
+    DFF: FEDL01 Index
+  Business Surveys:
+    new_export_orders_chinese_pmi: CPMINEXO Index
+    ism_inventories: NAPMINV Index
   Labor:
-    PAYEMS: {ticker: NFP T Index, anchor: payroll_change}
-    TEMPHELPS: {ticker: USESTEMP Index, anchor: payroll_change}
-    IURSA: {ticker: INJCRATE Index, anchor: ICSA}
-    COVEMP: INJCCEMP Index
-  Inflation:
-    CPIAUCSL: {ticker: CPI INDX Index, anchor: cpi_yoy}
-    PCEPI: {ticker: PCE DEF Index, anchor: pce_yoy}
-    PCEPILFE: {ticker: PCE CORE Index, anchor: core_pce_yoy}
-    PPIACO: PCAC Index
-    AHETPI: {ticker: USHE TOT Index, anchor: payroll_change}
-    CORESTICKM159SFRBATL: SCPICS12 Index
-    PCETRIM12M159SFRBDAL: MPCEPCEY Index
-
-# Awaiting an exact mapping. No requests.
-pending:
-  Growth and Activity:
-    cycle_indicator_us: null
-    CMRMTSPL: null
-    NEWORDER: null
-    ISRATIO: null
-    TSIFRGHT: null
-    RAILFRTCARLOADSD11: null
-    TRFVOLUSM227SFWA: null
-  Markets and Sentiment:
-    us_eq_sentiment: null
-    trmi_equity_global_corporate_fundamentals_news: null
-    trmi_equity_global_corporate_fundamentals_social: null
-    trmi_equity_global_emotion_news: null
-    trmi_equity_global_uncertainty_news: null
-    trmi_us_emotion_social: null
-  Global Fundamentals:
-    ebitda_momentum_world: null
-  Consumption and Housing:
-    W875RX1: null
-    RRSFS: null
-    MSACSR: null
-  Labor:
-    AWHMAN: null
-    JTSLDR: null
-  Inflation:
-    ECIWAG: null
-    GASREGW: null
-    MEDCPIM158SFRBCLE: null
-  Rates and Credit:
-    TOTALSL: null
+    PAYEMS: NFP T Index
+    TEMPHELPS: USESTEMP Index
+    AHETPI: USHE TOT Index

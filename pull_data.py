@@ -4,6 +4,7 @@ Keep data/.cache with the outputs for incremental updates and release verificati
 Use --plan for a read-only preview or --offline for a cache-only rebuild.
 """
 import argparse
+import csv
 from collections import defaultdict
 from datetime import date, datetime, timezone, timedelta
 from hashlib import sha256
@@ -25,8 +26,8 @@ RAW = ["stream", "layout", "provider_date", "value", "provider_release_date",
        "survey_median", "survey_n", "collected_utc", "version", "ticker", "field"]
 DATES = ["provider_date", "provider_release_date", "reference_period", "observation_date",
          "actual_release_date", "calendar_candidate", "comparison_date"]
-SECTIONS = ("daily", "monthly", "releases", "formulas", "period_only", "pending")
-OPS = {"ma4": 1, "surprise": 1, "monthly_mean": 1, "change_3m": 1, "deflate": 2, "ratio": 2}
+SECTIONS = {"daily": "index", "releases": "release", "calendar_checked": "calendar"}
+CALENDAR = CFG.with_name("issuer_dates.csv")
 
 
 class UniqueLoader(yaml.SafeLoader):
@@ -38,40 +39,24 @@ class UniqueLoader(yaml.SafeLoader):
         return result
 
 
-def variable(section, category, key, spec):
-    if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_]+", key) or key.lower() == "date":
-        raise ValueError(f"Invalid or reserved column ID {key!r}")
-    r = dict(id=key, category=category)
-    if section == "pending":
-        if spec is not None:
-            raise ValueError(f"Move {key} to a dated section before assigning a ticker.")
-        return dict(r, kind="pending")
-    if section == "formulas":
-        match = re.fullmatch(r"(\w+)\(([^()]*)\)", str(spec))
-        if not match:
-            raise ValueError(f"Use function(input, ...) for {key}")
-        op, args = match.groups()
-        inputs = [v.strip() for v in args.split(",")]
-        if OPS.get(op) != len(inputs):
-            raise ValueError(f"Unknown formula or wrong input count for {key}")
-        freq = {"monthly_mean": "M", "change_3m": "D", "ma4": "W", "surprise": "Event"}
-        return dict(r, kind="derived", op=op, inputs=inputs, frequency=freq.get(op, "M"))
-    options = {"ticker": spec} if isinstance(spec, str) else spec
-    if not isinstance(options, dict) or not isinstance(options.get("ticker"), str) or not options["ticker"].strip():
-        raise ValueError(f"Missing ticker for {key}")
-    unknown = set(options) - {"ticker", "overrides", "enabled", "field", "frequency", "anchor"}
-    if unknown or not isinstance(options.get("enabled", True), bool):
-        raise ValueError(f"Check options for {key}: {unknown}")
-    if not isinstance(options.get("overrides", {}), dict):
-        raise ValueError(f"Expected a mapping of Bloomberg overrides for {key}")
-    if section == "releases" and "field" in options:
-        raise ValueError(f"{key} uses verified release fields automatically")
-    if "frequency" in options and (section != "releases" or options["frequency"] not in ("W", "M", "Q")):
-        raise ValueError(f"Frequency is only used for weekly, monthly or quarterly releases: {key}")
-    r.update(options)
-    r["kind"] = {"releases": "release", "period_only": "period"}.get(section, "index")
-    r.setdefault("frequency", "D" if section == "daily" else "M")
-    return r
+def issuer_dates(path):
+    """Index dated public evidence by security and reference date. Never use a peer or a fixed lag."""
+    by_ticker = defaultdict(dict)
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        for row in csv.DictReader(handle):
+            ref = date.fromisoformat(row["reference_date"])
+            issued = date.fromisoformat(row["release_date_et"])
+            if not row["report"] or not row["source"].startswith("https://"):
+                raise ValueError(f"Missing publication evidence for {ref}")
+            for ticker in row["tickers"].split("|"):
+                if not ticker or ref.isoformat() in by_ticker[ticker]:
+                    raise ValueError(f"Invalid or duplicate issuer date for {ticker} on {ref}")
+                by_ticker[ticker][ref.isoformat()] = issued.isoformat()
+    return by_ticker
+
+
+def within_one_day(reference, issued):
+    return bool(issued) and abs((date.fromisoformat(issued) - date.fromisoformat(reference)).days) <= 1
 
 
 def load(path):
@@ -80,40 +65,50 @@ def load(path):
         raise ValueError("Expected a YAML mapping")
     unknown = set(config) - set(SECTIONS) - {"start_date", "end_date", "output_dir", "batch_size"}
     if unknown:
-        raise ValueError(f"Unknown config settings: {unknown}")
+        raise ValueError(f"Unknown config settings: {unknown}. Check the current config.yml.")
     config.setdefault("batch_size", 12)
     config.setdefault("output_dir", "data")
     if not 1 <= config["batch_size"] <= 50:
         raise ValueError("batch_size must be between 1 and 50")
-    items = {}
-    for section in SECTIONS:
+    calendars = issuer_dates(CALENDAR)
+    items, mapped = {}, set()
+    for section, kind in SECTIONS.items():
         for category, rows in (config.get(section) or {}).items():
             if not isinstance(category, str) or not category.strip() or not isinstance(rows, dict):
                 raise ValueError(f"Check the category and variables in {section}")
             for key, spec in rows.items():
-                if key in items:
-                    raise ValueError(f"Duplicate variable {key}")
-                items[key] = variable(section, category, key, spec)
+                if (not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_]+", key)
+                        or key.lower() == "date" or key in items):
+                    raise ValueError(f"Invalid, repeated or reserved column ID {key!r}")
+                options = {"ticker": spec} if isinstance(spec, str) else spec
+                allowed = {"index": {"field", "overrides"}, "release": {"frequency", "overrides"},
+                           "calendar": set()}[kind]
+                if not isinstance(options, dict) or set(options) - allowed - {"ticker"}:
+                    raise ValueError(f"Check settings for {key}")
+                ticker = options.get("ticker")
+                if not isinstance(ticker, str) or not ticker.strip():
+                    raise ValueError(f"Missing ticker for {key}")
+                if not isinstance(options.get("overrides", {}), dict):
+                    raise ValueError(f"Expected Bloomberg overrides for {key}")
+                if "RELEASE_DATE_OVERRIDE" in options.get("overrides", {}):
+                    raise ValueError("The collector controls RELEASE_DATE_OVERRIDE")
+                r = dict(options, id=key, category=category, kind=kind)
+                if kind == "release":
+                    if r.setdefault("frequency", "M") not in ("W", "M", "Q"):
+                        raise ValueError(f"Invalid frequency for {key}")
+                elif kind == "calendar":
+                    if ticker not in calendars:
+                        raise ValueError(f"No issuer calendar for {ticker}")
+                    r["dates"] = calendars[ticker]
+                elif ticker in calendars:
+                    raise ValueError(f"{ticker} requires calendar_checked")
+                code = stream_id(r)
+                if code in mapped:
+                    raise ValueError(f"Duplicate Bloomberg stream for {key}")
+                mapped.add(code)
+                items[key] = r
     if not items:
         raise ValueError("No variables configured")
-    for key, r in items.items():
-        for dep in r.get("inputs", []) + ([r["anchor"]] if r.get("anchor") else []):
-            if dep not in items:
-                raise ValueError(f"Unknown input {dep} in {key}")
-            if items[dep]["kind"] in ("derived", "pending"):
-                raise ValueError(f"{key} needs a direct source for {dep}")
-        if r.get("op") == "surprise":
-            source = items[r["inputs"][0]]
-            if source["kind"] != "release":
-                raise ValueError(f"{key} needs an economic release")
-            source["survey"] = True
-    mapped = {}
-    for key, r in items.items():
-        if r["kind"] not in ("pending", "derived") and r.get("enabled", True):
-            code = stream_id(r)
-            if code in mapped:
-                raise ValueError(f"Duplicate Bloomberg stream for {mapped[code]} and {key}")
-            mapped[code] = key
     return config, items
 
 
@@ -157,6 +152,15 @@ def stream_id(r):
     return sha256(signature.encode()).hexdigest()[:24]
 
 
+def reuse_cached_fields(items, ledger):
+    """Older caches included poll fields on ten releases. Preserve their stream IDs on updates."""
+    known = {p["stream"] for p in ledger}
+    for r in items.values():
+        if (r["kind"] == "release" and stream_id(r) not in known
+                and stream_id(dict(r, survey=True)) in known):
+            r["survey"] = True
+
+
 def day(x):
     if x is None or pd.isna(x):
         return None
@@ -184,6 +188,8 @@ def normalize(r, layout, rows, start, end):
         val = number(row.get(field))
         if val is None:
             continue  # No actual means no release, including calendar-only future rows.
+        if r["kind"] == "calendar" and not within_one_day(dt, r["dates"].get(dt)):
+            continue
         point = dict(stream=stream_id(r), layout=layout, provider_date=dt, value=val,
                      provider_release_date=day(row.get("ECO_RELEASE_DT")),
                      survey_median=number(row.get("BN_SURVEY_MEDIAN")),
@@ -298,18 +304,18 @@ def plan(items, ledger, raw, start, end, retry):
     previous = defaultdict(list)
     for entry in ledger:
         previous[entry["stream"], entry["layout"]].append(entry)
-    latest = {}
-    for r in raw:
-        if r["layout"] == "source":
-            latest[r["stream"]] = max(latest.get(r["stream"], ""), r["provider_date"])
-    jobs, seen, held = [], set(), set()
+    jobs, held = [], set()
     for r in items.values():
-        if not r.get("enabled", True) or r["kind"] in ("pending", "derived"):
-            continue
         key = stream_id(r)
-        if key in seen:
-            continue
-        seen.add(key)
+        left, right = start, end
+        if r["kind"] == "calendar":
+            # Date bounds refer to publications. A matching period can cross an endpoint.
+            today = date.today().isoformat()
+            dates = [ref for ref, issued in r["dates"].items()
+                     if start <= issued <= end and within_one_day(ref, issued) and ref < today]
+            if not dates:
+                continue
+            left, right = min(dates), max(dates)
         layouts = ["check", "source"] if r["kind"] == "release" else ["source"]
         for layout in layouts:
             entries = previous[key, layout]
@@ -317,15 +323,17 @@ def plan(items, ledger, raw, start, end, retry):
             if not retry and entries and entries[-1]["status"] == "Failed":
                 held.add(r["id"])
                 continue
-            for a, b in subtract(start, end, done):
+            for a, b in subtract(left, right, done):
                 # A published reference period can predate the acquisition window.
                 # Check only the unresolved period tail, plus a bounded release lookback.
                 if layout == "source" and r["kind"] == "release":
                     days = {"W": 35, "Q": 190}.get(r["frequency"], 105)
                     a = (date.fromisoformat(a) - timedelta(days=days)).isoformat()
-                elif layout == "source" and (r["kind"] == "period" or r["frequency"] == "M") and key in latest:
-                    a = min(a, (date.fromisoformat(latest[key]) + timedelta(days=1)).isoformat())
-                    a = max(a, start)
+                elif r["kind"] == "calendar":
+                    needed = [d for d in dates if a <= d <= b]
+                    if not needed:
+                        continue
+                    a, b = min(needed), max(needed)
                 jobs.append((r, layout, a, b))
     if held:
         print("Held after provider errors. Inspect the cache request ledger before --retry-failed:", ", ".join(sorted(held)))
@@ -410,11 +418,9 @@ def annotate(items, raw, end, ledger=()):
     rows = defaultdict(list)
     for p in raw:
         rows[p["stream"]].append(p)
-    output, series = [], {}
+    output = []
     for k, r in items.items():
         kind = r["kind"]
-        if not r.get("enabled", True) or kind in ("pending", "derived"):
-            continue
         observations = rows.pop(stream_id(r), [])
         checks, sources = defaultdict(list), defaultdict(list)
         for p in observations:
@@ -426,7 +432,6 @@ def annotate(items, raw, end, ledger=()):
         for dt, records in sources.items():
             for p in records:
                 assigned[p["provider_release_date"]].add(dt)
-        series[k] = {}
         for p in observations:
             q = dict(p, id=k, category=r["category"], record_type="data",
                      actual_release_date=None, calendar_candidate=None)
@@ -442,23 +447,27 @@ def annotate(items, raw, end, ledger=()):
             if len(sources[dt]) > 1:
                 q.update(record_type="conflict", date_status="Changed source value or metadata")
                 continue
-            series[k][dt] = q
-            if kind in ("index", "market"):
+            if kind == "index":
                 q.update(observation_date=dt, date_status="Observation only")
                 continue
             q["reference_period"] = dt
-            if kind == "period":
-                q["date_status"] = "Period only, possibly revised"
+            if kind == "calendar":
+                issued = r["dates"].get(dt)
+                q["calendar_candidate"] = issued
+                if within_one_day(dt, issued) and issued <= end:
+                    status = ("NY Fed publication calendar" if r["ticker"] == "FEDL01 Index"
+                              else "Issuer date within one day")
+                    q.update(actual_release_date=issued, date_status=status)
+                else:
+                    q.update(record_type="withheld", date_status="Missing, distant or future issuer date")
                 continue
             d = p["provider_release_date"]
             if not d:
                 q["date_status"] = "Missing historical release date"
             elif d > end:
                 q.update(record_type="conflict", date_status="Beyond cutoff")
-                del series[k][dt]
             elif d < day(pd.Period(dt, freq=r["frequency"]).start_time):
                 q.update(record_type="conflict", date_status="Before reference period")
-                del series[k][dt]
             elif len(assigned[d]) != 1 or len(checks[d]) > 1:
                 q["date_status"] = "Ambiguous release"
             elif not checks[d]:
@@ -473,107 +482,23 @@ def annotate(items, raw, end, ledger=()):
     for group in rows.values():
         for p in group:
             output.append(dict(p, record_type="archived", date_status="Disabled or changed mapping"))
-    for k, r in items.items():
-        if r.get("anchor"):
-            for dt, q in series.get(k, {}).items():
-                peer = series.get(r["anchor"], {}).get(dt, {})
-                q["calendar_candidate"] = peer.get("actual_release_date")
-    for k, r in items.items():
-        if r["kind"] == "derived" and r.get("enabled", True):
-            derived = calculate(r, series, end)
-            series[k] = {p["provider_date"]: p for p in derived}
-            output.extend(derived)
     frame = pd.DataFrame(output, columns=COLUMNS)
     frame["release_verified"] = frame.record_type.eq("data") & frame.actual_release_date.notna()
     return frame.sort_values(["actual_release_date", "category", "id", "provider_date", "layout", "version"],
                              kind="stable", ignore_index=True)
 
 
-def calculate(r, series, end):
-    ids, op = r["inputs"], r["op"]
-    source = series.get(ids[0], {})
-    dates = sorted(source)
-    result = []
-
-    def emit(dt, value, inputs, comparison=None):
-        if not math.isfinite(value):
-            return
-        releases = [v.get("actual_release_date") for v in inputs]
-        verified = max(releases) if all(releases) else None
-        observed = all(p.get("observation_date") for p in inputs)
-        candidates = [p.get("actual_release_date") or p.get("calendar_candidate") for p in inputs]
-        result.append(dict(id=r["id"], category=r["category"], record_type="data",
-                           layout="derived", provider_date=dt, value=value,
-                           formula=op + "(" + ", ".join(ids) + ")", comparison_date=comparison,
-                           collected_utc=max(p["collected_utc"] for p in inputs),
-                           reference_period=None if observed else dt,
-                           observation_date=dt if observed else None,
-                           actual_release_date=verified,
-                           calendar_candidate=max(candidates) if not verified and all(candidates) else None,
-                           date_status="Latest verified input" if verified else
-                           "Observation only" if observed else "Input date unverified"))
-
-    if op == "monthly_mean":
-        buckets = defaultdict(list)
-        for dt in dates:
-            buckets[dt[:7]].append(source[dt])
-        for month, group in buckets.items():
-            last = pd.Period(month, freq="M").end_time.date().isoformat()
-            if last <= end and len(group) >= 15 and group[0]["provider_date"][-2:] <= "07" and (
-                    date.fromisoformat(last) - date.fromisoformat(group[-1]["provider_date"])).days <= 5:
-                emit(last, sum(v["value"] for v in group) / len(group), group, group[0]["provider_date"])
-        return result
-    if op == "change_3m":
-        index = pd.DatetimeIndex(dates)
-    for i, dt in enumerate(dates):
-        a = source[dt]
-        x = a["value"]
-        if op == "ma4" and i >= 3:
-            group = [source[d] for d in dates[i-3:i+1]]
-            if all((date.fromisoformat(dates[j]) - date.fromisoformat(dates[j-1])).days == 7
-                   for j in range(i-2, i+1)):
-                emit(dt, sum(p["value"] for p in group) / 4, group, dates[i-3])
-        elif op == "change_3m":
-            cutoff = index[i] - pd.DateOffset(months=3)
-            j = index.searchsorted(cutoff, side="right") - 1
-            if j >= 0 and (cutoff - index[j]).days <= 7:
-                b = source[dates[j]]
-                if b["value"] > 0:
-                    emit(dt, 100 * (x / b["value"] - 1), [a, b], dates[j])
-        elif op in ("ratio", "deflate"):
-            b = series.get(ids[1], {}).get(dt)
-            if b and b["value"] > 0:
-                emit(dt, (100 if op == "deflate" else 1) * x / b["value"], [a, b])
-        elif op == "surprise" and a["actual_release_date"] and (a["survey_n"] or 0) >= 5:
-            if same(a["survey_median"], a.get("check_median")):
-                emit(dt, x - a["survey_median"], [a])
-    return result
-
-
 def panel_basis(r):
-    """Choose a single calendar per variable before looking at any missing values."""
-    kind = r["kind"]
-    if kind == "index" or (
-        kind == "derived" and r["op"] in ("monthly_mean", "change_3m")
-    ):
-        return {"D": "Daily", "M": "Monthly"}.get(r["frequency"], "Observations")
-    return "Releases"
+    return "Daily" if r["kind"] == "index" else "Releases"
 
 
 def make_panel(items, frame, start, end):
-    """Build the one sparse date grid used by both exports. Never fill or shift."""
-    enabled = {k: r for k, r in items.items() if r.get("enabled", True)}
-    if not enabled:
-        raise ValueError("Enable at least one variable in the configuration.")
-
-    # Keep column order stable even when a short interval has no releases.
-    direct = {k for k, r in enabled.items() if r["kind"] in ("index", "release")}
-    columns = [k for k, r in enabled.items() if k in direct or (
-        r["kind"] == "derived" and all(dep in direct for dep in r["inputs"]))]
+    """Index observations by their own day and releases by their confirmed publication day."""
+    columns = list(items)
     valid = frame.record_type.eq("data") & frame.value.notna() & frame.id.isin(columns)
-    timing = frame.id.map({k: panel_basis(r) for k, r in enabled.items()})
+    timing = frame.id.map({k: panel_basis(r) for k, r in items.items()})
     release = valid & timing.eq("Releases") & frame.release_verified.eq(True)
-    observation = valid & timing.isin(["Daily", "Monthly", "Observations"])
+    observation = valid & timing.eq("Daily")
     parts = []
     for mask, field in [(release, "actual_release_date"), (observation, "observation_date")]:
         part = frame.loc[mask & frame[field].notna(), ["id", field, "value"]].copy()
@@ -584,9 +509,10 @@ def make_panel(items, frame, start, end):
     if duplicate.any():
         ids = ", ".join(points.loc[duplicate, "id"].unique())
         raise ValueError(f"Multiple values for the same variable and date for {ids}. Check the cache.")
-    print(f"Verified releases: {len(parts[0])} values. Dated observations: {len(parts[1])} values.")
+    print(f"Dated releases: {len(parts[0])} values. Dated observations: {len(parts[1])} values.")
     result = points.pivot(index="Date", columns="id", values="value")
     result = result.reindex(columns=columns).astype("float64").sort_index()
+    result = result.dropna(axis=1, how="all")
     result.index = pd.DatetimeIndex(result.index, name="Date")
     result.columns.name = None
     return result.reset_index()
@@ -603,11 +529,9 @@ def workbook(path, items, panel):
         panels[r["category"], panel_basis(r)].append(key)
     if not panels:
         panels["Data", "Observations"] = []
-    available = set(values_by_date.dropna(axis=1, how="all").columns)
     tmp = path.with_name(path.stem + ".partial.xlsx")
-    colors = {"Releases": "#165565", "Daily": "#25466A", "Monthly": "#805520",
-              "Observations": "#594675"}
-    order = {"Daily": 0, "Monthly": 1, "Observations": 2, "Releases": 3}
+    colors = {"Releases": "#165565", "Daily": "#25466A", "Observations": "#594675"}
+    order = {"Daily": 0, "Observations": 1, "Releases": 2}
     with Workbook(tmp, {"strings_to_formulas": False, "strings_to_urls": False}) as wb:
         styles = []
         for shade in ("#FFFFFF", "#F1F6F8"):
@@ -621,13 +545,8 @@ def workbook(path, items, panel):
         for (category, timing), ids in sorted(panels.items(), key=lambda panel: order[panel[0][1]]):
             if sum(cat == category for cat, _ in panels) > 1:
                 category = f"{timing} - {category}"
-            values = [k for k in ids if k in available]
-            if not values and available:
-                continue
-            # Keep blank headings together and collapsed so the visible panel stays compact.
-            empty = [k for k in ids if k not in available]
-            columns = values + empty
-            data = values_by_date.loc[:, values].dropna(how="all")
+            columns = ids
+            data = values_by_date.loc[:, columns].dropna(how="all")
             if len(data) >= 1048576 or len(columns) >= 16384:
                 raise ValueError(f"Split {category} in config.yml and run --offline.")
             title = re.sub(r"[\[\]:*?/\\]", " ", category).strip()[:31].strip("'") or "Series"
@@ -649,10 +568,9 @@ def workbook(path, items, panel):
             ws.set_column(0, 0, 17)
             for j, key in enumerate(columns, 1):
                 ws.write_string(0, j, key, header)
-                options = {"level": 1, "hidden": True} if values and j > len(values) else {}
-                ws.set_column(j, j, max(15, len(key) + 6), None, options)
+                ws.set_column(j, j, max(15, len(key) + 6))
             if len(data):
-                ws.autofilter(0, 0, len(data), len(values))
+                ws.autofilter(0, 0, len(data), len(columns))
             for i, row in enumerate(data.itertuples(name=None), 1):
                 date_fmt, value_fmt = styles[(i - 1) % 2]
                 ws.write_datetime(i, 0, row[0].to_pydatetime(), date_fmt)
@@ -729,6 +647,15 @@ def main():
     if args.offline and not source.exists():
         parser.error("No cached Bloomberg history in the selected directory.")
     raw, ledger = read(source)
+    reuse_cached_fields(items, ledger)
+    coverage = defaultdict(list)
+    for r in items.values():
+        if r["kind"] == "calendar":
+            coverage[max(r["dates"].values())].append(r["id"])
+    if coverage:
+        print("Last issuer dates in issuer_dates.csv. Unlisted periods stay blank.")
+        for last, ids in sorted(coverage.items()):
+            print(last, ", ".join(ids))
     jobs = [] if args.offline else plan(items, ledger, raw, start, end, args.retry_failed)
     print(f"{start} through {end}, {len(jobs)} security requests before batching. Output: {folder}")
     if args.plan:
