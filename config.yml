@@ -1,1194 +1,200 @@
-# US macro data review. Run python pull_data.py --plan first for a no-network preview.
-# Windows dependencies: python -m pip install pandas pyarrow pyyaml xlsxwriter
-# Install blpapi separately from the authorized Bloomberg Desktop distribution.
-# The default run is a short review. Use --start YYYY-MM-DD only for approved history.
-# category controls the Excel tab. Columns use id. See README.md for the date guide.
-# Daily and Monthly tabs use observation_date. Release tabs require actual_release_date.
-# Variables without eligible values are grouped at the right and collapsed.
-# Categories with no eligible values are omitted when any other category has data.
-# priority identifies the requested shortlist in this configuration.
-# Set enabled: false to pause a source. Disabled history stays in the local archive.
-# release = first reported actual plus date verification, period = possibly revised PX_LAST.
-# index and market use observation dates only. pending makes no requests.
-# anchor is an indicative calendar for the same report. Never promote it to an actual date.
-# A proposed definition is a candidate for review. Replace it with the approved series.
-# previous_id provides a lookup in older work. Compare the field, unit and frequency.
-# Relative paths are resolved beside this script regardless of the working directory.
-# For another location change this setting, for example to 'F:\EconResearch'.
+# Save this file and run pull_data.py. Dates are inclusive.
+start_date: 2026-08-10
+end_date: auto  # Or YYYY-MM-DD. Auto uses the previous completed weekday.
 output_dir: data
-review_days: 126
-batch_size: 12
-variables:
-- id: new_export_orders_chinese_pmi
-  category: Business Surveys
-  name: China official manufacturing PMI new export orders SA
-  kind: period
-  frequency: M
-  unit: index
-  ticker: CPMINEXO Index
-  note: Official PMI series. Headline calendar for review only.
-  priority: true
-  anchor: china_headline_pmi
-- id: citi_economic_surprise_index_us
-  category: Daily Surprise Indices
-  name: Citi US economic surprise index
-  kind: index
-  frequency: D
-  unit: index
-  ticker: CESIUSD Index
-  previous_id: Citi
-  priority: true
-- id: citi_inflation_surprise_global
-  category: Monthly Observations
-  name: Citi global inflation surprise index
-  kind: index
-  frequency: M
-  unit: index
-  ticker: CSIIGL Index
-  note: Monthly index stamp. Publication timing unknown.
-  priority: true
-- id: cycle_indicator_us
-  category: Growth and Activity
-  name: US cycle indicator
-  kind: pending
-  frequency: TBD
-  unit: TBD
-  note: Confirm provider. ECSUSUUS Index is survey surprise, BNPCCIUS Index is a credit cycle. Neither is a universal business cycle.
-  priority: true
-- id: fed_fund_futures
-  category: Daily Rates and Credit
-  name: Fed funds futures, generic first contract
-  kind: market
-  frequency: D
-  unit: price
-  ticker: FF1 Comdty
-  note: Proposed front contract price. Confirm tenor and roll. Implied rate is 100 minus price.
-  priority: true
-- id: 5y_5y_US_inflation_expectations
-  category: Daily Rates and Credit
-  name: US 5y5y forward breakeven
-  kind: market
-  frequency: D
-  unit: '%'
-  ticker: USGG5Y5Y Index
-  note: Proposed Treasury breakeven. Confirm whether an inflation swap is intended.
-  priority: true
-- id: global_financial_stress
-  category: Daily Volatility and Risk
-  name: Global financial stress
-  kind: index
-  frequency: D
-  unit: index
-  ticker: GFSI Index
-  note: Proposed BofA GFSI.
-  priority: true
-- id: implied_vol_tsy
-  category: Daily Volatility and Risk
-  name: Treasury implied volatility
-  kind: index
-  frequency: D
-  unit: index
-  ticker: MOVE Index
-  note: Proposed MOVE index.
-  priority: true
-- id: us_10_yr
-  category: Daily Rates and Credit
-  name: US generic 10-year Treasury yield
-  kind: market
-  frequency: D
-  unit: '%'
-  ticker: USGG10YR Index
-  previous_id: Y10
-  priority: true
-- id: commercial_paper_spread
-  category: Daily Rates and Credit
-  name: US 3-month commercial paper spread
-  kind: index
-  frequency: D
-  unit: bp
-  ticker: BICLUSSP Index
-  note: Proposed Bloomberg Intelligence series. Confirm benchmark.
-  priority: true
-- id: baa_spreads_monthly
-  category: Monthly Observations
-  name: US Baa minus 10-year Treasury spread
-  kind: derived
-  frequency: M
-  unit: bp
-  note: Proposed mean of available daily readings over a completed month.
-  priority: true
-  op: monthly_mean
-  inputs:
-  - baa_spread_daily
-- id: us_credit_standards
-  category: Rates and Credit
-  name: Domestic banks tightening large and medium C&I loan standards
-  kind: period
-  frequency: Q
-  unit: net %
-  ticker: SLDETIGT Index
-  previous_id: DRTSCILM
-  note: Proposed US Senior Loan Officer survey. Reference date is not a publication date.
-  priority: true
-- id: us_real_yield
-  category: Daily Rates and Credit
-  name: US generic 10-year TIPS yield
-  kind: market
-  frequency: D
-  unit: '%'
-  ticker: USGGT10Y Index
-  note: Proposed 10-year maturity.
-  priority: true
-- id: bofa_flow
-  category: Daily Volatility and Risk
-  name: BofA GFSI flow
-  kind: index
-  frequency: D
-  unit: index
-  ticker: GFSIFLOW Index
-  note: Confirm flow composite versus fund flows.
-  priority: true
-- id: bofa_liquidity_risk
-  category: Daily Volatility and Risk
-  name: BofA GFSI liquidity risk
-  kind: index
-  frequency: D
-  unit: index
-  ticker: GFSIRLIQ Index
-  priority: true
-- id: us_eq_sentiment
-  category: Markets and Sentiment
-  name: US equity sentiment
-  kind: pending
-  frequency: TBD
-  unit: TBD
-  note: Confirm survey or market breadth. AAIIBULL Index measures bullish respondents. TRADSENI Index uses stock market highs and lows.
-  priority: true
-- id: vix
-  category: Daily Volatility and Risk
-  name: CBOE volatility index
-  kind: market
-  frequency: D
-  unit: points
-  ticker: VIX Index
-  previous_id: VIX
-  priority: true
-- id: trmi_equity_global_corporate_fundamentals_news
-  category: Markets and Sentiment
-  name: TRMI equity global corporate fundamentals news
-  kind: pending
-  frequency: TBD
-  unit: TBD
-  note: Confirm TRMI identifier, authorized distributor and timestamp convention.
-  priority: true
-- id: trmi_equity_global_corporate_fundamentals_social
-  category: Markets and Sentiment
-  name: TRMI equity global corporate fundamentals social
-  kind: pending
-  frequency: TBD
-  unit: TBD
-  note: Confirm TRMI identifier, authorized distributor and timestamp convention.
-  priority: true
-- id: trmi_equity_global_emotion_news
-  category: Markets and Sentiment
-  name: TRMI equity global emotion news
-  kind: pending
-  frequency: TBD
-  unit: TBD
-  note: Confirm TRMI identifier, authorized distributor and timestamp convention.
-  priority: true
-- id: trmi_equity_global_uncertainty_news
-  category: Markets and Sentiment
-  name: TRMI equity global uncertainty news
-  kind: pending
-  frequency: TBD
-  unit: TBD
-  note: Confirm TRMI identifier, authorized distributor and timestamp convention.
-  priority: true
-- id: trmi_us_emotion_social
-  category: Markets and Sentiment
-  name: TRMI us emotion social
-  kind: pending
-  frequency: TBD
-  unit: TBD
-  note: Confirm TRMI identifier, authorized distributor and timestamp convention.
-  priority: true
-- id: ebitda_momentum_world
-  category: Global Fundamentals
-  name: Global EBITDA momentum
-  kind: pending
-  frequency: TBD
-  unit: TBD
-  note: Confirm universe and momentum formula. MXWO Index with BEST_EBITDA and 1BF supplies a forward level, not a specified momentum rule.
-  priority: true
-- id: ebitda_12m_forward_exp_3m
-  category: Daily Global Estimates
-  name: Global forward EBITDA change over three months
-  kind: derived
-  frequency: D
-  unit: '%'
-  note: Proposed MSCI World 1BF percentage change. Includes forecast roll and constituent effects.
-  priority: true
-  op: change_3m
-  inputs:
-  - world_ebitda_ntm
-- id: world_eps_forecast_3m_change
-  category: Daily Global Estimates
-  name: Global forward EPS change over three months
-  kind: derived
-  frequency: D
-  unit: '%'
-  note: Proposed MSCI World 1BF percentage change. Includes forecast roll and constituent effects.
-  priority: true
-  op: change_3m
-  inputs:
-  - world_eps_ntm
-- id: world_sales_forecast_3m_change
-  category: Daily Global Estimates
-  name: Global forward SALES change over three months
-  kind: derived
-  frequency: D
-  unit: '%'
-  note: Proposed MSCI World 1BF percentage change. Includes forecast roll and constituent effects.
-  priority: true
-  op: change_3m
-  inputs:
-  - world_sales_ntm
-- id: ism_manufacturing_pmi
-  category: Business Surveys
-  name: ISM manufacturing PMI
-  kind: release
-  frequency: M
-  unit: index
-  ticker: NAPMPMI Index
-  previous_id: ISM_M
-  priority: true
-  survey: true
-- id: ism_neworders_over_inventories
-  category: Business Surveys
-  name: ISM manufacturing new orders divided by inventories
-  kind: derived
-  frequency: M
-  unit: ratio
-  note: Same reference month. A ratio, not a difference.
-  priority: true
-  op: ratio
-  inputs:
-  - ism_orders
-  - ism_inventories
-- id: ism_services_pmi
-  category: Business Surveys
-  name: ISM services PMI
-  kind: release
-  frequency: M
-  unit: index
-  ticker: NAPMNMI Index
-  previous_id: ISM_S
-  priority: true
-  survey: true
-- id: us_jobless_claims_sa_smoothed
-  category: Labor
-  name: US initial claims SA, four-week average
-  kind: derived
-  frequency: W
-  unit: thousand
-  note: Proposed mean of four consecutive first releases. May differ from revised agency averages.
-  priority: true
-  op: ma4
-  inputs:
-  - ICSA
-- id: us_real_personal_income
-  category: Consumption and Housing
-  name: US real personal income SAAR
-  kind: derived
-  frequency: M
-  unit: chained USD bn
-  note: Personal income divided by the PCE price index times 100. Includes transfers. Confirm definition.
-  priority: true
-  op: deflate
-  inputs:
-  - personal_income
-  - PCEPI
-- id: china_headline_pmi
-  category: Business Surveys
-  name: China official manufacturing PMI SA
-  kind: release
-  frequency: M
-  unit: index
-  ticker: CPMINDX Index
-- id: baa_spread_daily
-  category: Daily Rates and Credit
-  name: US corporate Baa to 10-year spread
-  kind: index
-  frequency: D
-  unit: bp
-  ticker: BICLB10Y Index
-- id: world_ebitda_ntm
-  category: Daily Global Estimates
-  name: MSCI World forward EBITDA
-  kind: index
-  frequency: D
-  unit: index basis
-  ticker: MXWO Index
-  field: BEST_EBITDA
-  overrides:
-    BEST_FPERIOD_OVERRIDE: 1BF
-- id: world_eps_ntm
-  category: Daily Global Estimates
-  name: MSCI World forward EPS
-  kind: index
-  frequency: D
-  unit: index basis
-  ticker: MXWO Index
-  field: BEST_EPS
-  overrides:
-    BEST_FPERIOD_OVERRIDE: 1BF
-- id: world_sales_ntm
-  category: Daily Global Estimates
-  name: MSCI World forward SALES
-  kind: index
-  frequency: D
-  unit: index basis
-  ticker: MXWO Index
-  field: BEST_SALES
-  overrides:
-    BEST_FPERIOD_OVERRIDE: 1BF
-- id: ism_orders
-  category: Business Surveys
-  name: ISM manufacturing new orders
-  kind: release
-  frequency: M
-  unit: index
-  ticker: NAPMNEWO Index
-- id: ism_inventories
-  category: Business Surveys
-  name: ISM manufacturing inventories
-  kind: period
-  frequency: M
-  unit: index
-  ticker: NAPMINV Index
-  anchor: ism_manufacturing_pmi
-- id: personal_income
-  category: Consumption and Housing
-  name: US personal income SAAR
-  kind: period
-  frequency: M
-  unit: USD bn
-  ticker: PITL Index
-  anchor: pce_yoy
-- id: pce_yoy
-  category: Inflation
-  name: PCE deflator YoY
-  kind: release
-  frequency: M
-  unit: '%'
-  ticker: PCE DEFY Index
-- id: core_pce_yoy
-  category: Inflation
-  name: Core PCE YoY
-  kind: release
-  frequency: M
-  unit: '%'
-  ticker: PCE CYOY Index
-- id: cpi_yoy
-  category: Inflation
-  name: US CPI YoY NSA
-  kind: release
-  frequency: M
-  unit: '%'
-  ticker: CPI YOY Index
-- id: core_cpi_yoy
-  category: Inflation
-  name: US core CPI YoY NSA
-  kind: release
-  frequency: M
-  unit: '%'
-  ticker: CPI XYOY Index
-- id: ip_mom
-  category: Growth and Activity
-  name: Industrial production MoM
-  kind: release
-  frequency: M
-  unit: '%'
-  ticker: IP CHNG Index
-- id: durable_mom
-  category: Growth and Activity
-  name: Durable orders MoM
-  kind: release
-  frequency: M
-  unit: '%'
-  ticker: DGNOCHNG Index
-- id: orders_mom
-  category: Growth and Activity
-  name: Manufacturer orders MoM
-  kind: release
-  frequency: M
-  unit: '%'
-  ticker: TMNOCHNG Index
-- id: capex_mom
-  category: Growth and Activity
-  name: Nondefense capital goods orders excluding aircraft MoM
-  kind: release
-  frequency: M
-  unit: '%'
-  ticker: CGNOXAI% Index
-- id: real_pce_mom
-  category: Consumption and Housing
-  name: Real personal consumption MoM
-  kind: release
-  frequency: M
-  unit: '%'
-  ticker: PCE CHNC Index
-- id: construction_mom
-  category: Growth and Activity
-  name: Construction spending MoM
-  kind: release
-  frequency: M
-  unit: '%'
-  ticker: CNSTTMOM Index
-- id: PCEC96
-  category: Consumption and Housing
-  name: Real personal consumption
-  kind: period
-  frequency: M
-  unit: billion real $
-  ticker: PCE CONC Index
-  anchor: real_pce_mom
-- id: DSPIC96
-  category: Consumption and Housing
-  name: Real disposable personal income
-  kind: period
-  frequency: M
-  unit: billion real $
-  ticker: PIDSDCWT Index
-  anchor: pce_yoy
-- id: W875RX1
-  category: Consumption and Housing
-  name: Real personal income excluding transfers
-  kind: pending
-  frequency: M
-  unit: billion real $
-  note: Exact Bloomberg series or matching units still needed.
-- id: RSAFS
-  category: Consumption and Housing
-  name: Retail and food services sales
-  kind: period
-  frequency: M
-  unit: USD bn
-  ticker: RSTATOTL Index
-  anchor: retail_mom
-- id: CMRMTSPL
-  category: Growth and Activity
-  name: Real manufacturing and trade sales
-  kind: pending
-  frequency: M
-  unit: million real $
-  note: Exact Bloomberg series or matching units still needed.
-- id: INDPRO
-  category: Growth and Activity
-  name: Industrial production
-  kind: period
-  frequency: M
-  unit: index
-  ticker: IP Index
-  anchor: ip_mom
-- id: TCU
-  category: Growth and Activity
-  name: Capacity utilization
-  kind: release
-  frequency: M
-  unit: '% of capacity'
-  ticker: CPTICHNG Index
-- id: NEWORDER
-  category: Growth and Activity
-  name: Core capital goods new orders
-  kind: pending
-  frequency: M
-  unit: million $
-  note: Exact Bloomberg series or matching units still needed.
-- id: DGORDER
-  category: Growth and Activity
-  name: Durable goods new orders
-  kind: period
-  frequency: M
-  unit: million $
-  ticker: DGNOTOT Index
-  anchor: durable_mom
-- id: AMTMNO
-  category: Growth and Activity
-  name: Manufacturers new orders
-  kind: period
-  frequency: M
-  unit: million $
-  ticker: TMNOTOT Index
-  anchor: orders_mom
-- id: ISRATIO
-  category: Growth and Activity
-  name: Business inventories to sales
-  kind: pending
-  frequency: M
-  unit: ratio
-  note: Exact Bloomberg series or matching units still needed.
-- id: CFNAI
-  category: Growth and Activity
-  name: Chicago Fed National Activity Index
-  kind: release
-  frequency: M
-  unit: index (0 = trend growth)
-  ticker: CFNAI Index
-- id: RRSFS
-  category: Consumption and Housing
-  name: Real retail sales
-  kind: pending
-  frequency: M
-  unit: million 1982-84 $
-  note: Exact Bloomberg series or matching units still needed.
-- id: TOTALSA
-  category: Consumption and Housing
-  name: Light vehicle sales
-  kind: release
-  frequency: M
-  unit: million units (annual rate)
-  ticker: SAARTOTL Index
-- id: HTRUCKSSAAR
-  category: Growth and Activity
-  name: Heavy truck sales
-  kind: period
-  frequency: M
-  unit: million units (annual rate)
-  ticker: USASHVTK Index
-- id: PSAVERT
-  category: Consumption and Housing
-  name: Personal saving rate
-  kind: period
-  frequency: M
-  unit: '% of disposable income'
-  ticker: PIDSDPS Index
-  anchor: pce_yoy
-- id: TTLCONS
-  category: Growth and Activity
-  name: Construction spending
-  kind: period
-  frequency: M
-  unit: million $ (annual rate)
-  ticker: CNSTTOTA Index
-  anchor: construction_mom
-- id: GACDFSA066MSFRBPHI
-  category: Business Surveys
-  name: Philadelphia Fed manufacturing activity
-  kind: release
-  frequency: M
-  unit: diffusion index (0 = no change)
-  ticker: OUTFGAF Index
-- id: BACTSAMFRBDAL
-  category: Business Surveys
-  name: Dallas Fed manufacturing activity
-  kind: release
-  frequency: M
-  unit: diffusion index (0 = no change)
-  ticker: DFEDGBA Index
-- id: IPMAN
-  category: Growth and Activity
-  name: Manufacturing output
-  kind: period
-  frequency: M
-  unit: index
-  ticker: IPMG Index
-  anchor: ip_mom
-- id: PAYEMS
-  category: Labor
-  name: Nonfarm payrolls
-  kind: period
-  frequency: M
-  unit: thousand jobs
-  ticker: NFP T Index
-  anchor: payroll_change
-- id: UNRATE
-  category: Labor
-  name: Unemployment rate
-  kind: release
-  frequency: M
-  unit: '%'
-  ticker: USURTOT Index
-  survey: true
-- id: ICSA
-  category: Labor
-  name: Initial jobless claims
-  kind: release
-  frequency: W
-  unit: thousand
-  ticker: INJCJC Index
-  survey: true
-- id: CCSA
-  category: Labor
-  name: Continuing jobless claims
-  kind: release
-  frequency: W
-  unit: thousand
-  ticker: INJCSP Index
-- id: AWHMAN
-  category: Labor
-  name: Manufacturing weekly hours
-  kind: pending
-  frequency: M
-  unit: hours
-  note: Exact Bloomberg series or matching units still needed.
-- id: TEMPHELPS
-  category: Labor
-  name: Temporary help employment
-  kind: period
-  frequency: M
-  unit: thousand jobs
-  ticker: USESTEMP Index
-  anchor: payroll_change
-- id: JTSQUR
-  category: Labor
-  name: Quits rate
-  kind: release
-  frequency: M
-  unit: '%'
-  ticker: JOLTQUIS Index
-- id: JTSJOR
-  category: Labor
-  name: Job openings rate
-  kind: release
-  frequency: M
-  unit: '%'
-  ticker: JOLTOPEN Index
-- id: CIVPART
-  category: Labor
-  name: Labor force participation rate
-  kind: release
-  frequency: M
-  unit: '%'
-  ticker: PRUSTOT Index
-- id: IURSA
-  category: Labor
-  name: Insured unemployment rate
-  kind: period
-  frequency: W
-  unit: '% of covered employment'
-  ticker: INJCRATE Index
-  anchor: ICSA
-- id: COVEMP
-  category: Labor
-  name: Covered employment
-  kind: period
-  frequency: W
-  unit: people
-  ticker: INJCCEMP Index
-- id: JTSLDR
-  category: Labor
-  name: Layoffs rate
-  kind: pending
-  frequency: M
-  unit: '% of employment'
-  note: Exact Bloomberg series or matching units still needed.
-- id: AWHAETP
-  category: Labor
-  name: Weekly hours, all private
-  kind: release
-  frequency: M
-  unit: hours
-  ticker: AWH TOTL Index
-- id: U6RATE
-  category: Labor
-  name: U-6 underemployment rate
-  kind: release
-  frequency: M
-  unit: '%'
-  ticker: USUDMAER Index
-- id: CPIAUCSL
-  category: Inflation
-  name: Headline CPI
-  kind: period
-  frequency: M
-  unit: index
-  ticker: CPI INDX Index
-  anchor: cpi_yoy
-- id: CPILFESL
-  category: Inflation
-  name: Core CPI
-  kind: release
-  frequency: M
-  unit: index
-  ticker: CPUPAXFE Index
-- id: PCEPI
-  category: Inflation
-  name: Headline PCE prices
-  kind: period
-  frequency: M
-  unit: index
-  ticker: PCE DEF Index
-  anchor: pce_yoy
-- id: PCEPILFE
-  category: Inflation
-  name: Core PCE prices
-  kind: period
-  frequency: M
-  unit: index
-  ticker: PCE CORE Index
-  anchor: core_pce_yoy
-- id: PPIACO
-  category: Inflation
-  name: Producer prices all commodities
-  kind: period
-  frequency: M
-  unit: index
-  ticker: PCAC Index
-- id: AHETPI
-  category: Inflation
-  name: Average hourly earnings
-  kind: period
-  frequency: M
-  unit: $ per hour
-  ticker: USHE TOT Index
-  anchor: payroll_change
-- id: ECIWAG
-  category: Inflation
-  name: Employment cost index wages
-  kind: pending
-  frequency: Q
-  unit: index
-  note: Exact Bloomberg series or matching units still needed.
-- id: GASREGW
-  category: Inflation
-  name: Retail gasoline price
-  kind: pending
-  frequency: W
-  unit: $ per gallon
-  note: Exact Bloomberg series or matching units still needed.
-- id: MEDCPIM158SFRBCLE
-  category: Inflation
-  name: Median CPI
-  kind: pending
-  frequency: M
-  unit: '% annualized monthly change'
-  note: Exact Bloomberg series or matching units still needed.
-- id: CORESTICKM159SFRBATL
-  category: Inflation
-  name: Sticky core CPI
-  kind: period
-  frequency: M
-  unit: '% YoY'
-  ticker: SCPICS12 Index
-- id: PCETRIM12M159SFRBDAL
-  category: Inflation
-  name: Trimmed-mean PCE inflation
-  kind: period
-  frequency: M
-  unit: '% YoY'
-  ticker: MPCEPCEY Index
-- id: PERMIT
-  category: Consumption and Housing
-  name: Building permits
-  kind: release
-  frequency: M
-  unit: thousand units (annual rate)
-  ticker: NHSPATOT Index
-- id: HOUST
-  category: Consumption and Housing
-  name: Housing starts
-  kind: release
-  frequency: M
-  unit: thousand units (annual rate)
-  ticker: NHSPSTOT Index
-- id: HSN1F
-  category: Consumption and Housing
-  name: New home sales
-  kind: release
-  frequency: M
-  unit: thousand units (annual rate)
-  ticker: NHSLTOT Index
-- id: MSACSR
-  category: Consumption and Housing
-  name: New home months of supply
-  kind: pending
-  frequency: M
-  unit: months
-  note: Exact Bloomberg series or matching units still needed.
-- id: TOTLL
-  category: Rates and Credit
-  name: Bank loans and leases
-  kind: period
-  frequency: W
-  unit: billion $
-  ticker: ALCBLOAN Index
-- id: BUSLOANS
-  category: Rates and Credit
-  name: Commercial and industrial loans
-  kind: period
-  frequency: W
-  unit: billion $
-  ticker: ALCBC&IL Index
-  note: Weekly source. Confirm aggregation before comparing to previous monthly data.
-- id: DRSDCILM
-  category: Rates and Credit
-  name: Demand for business loans
-  kind: period
-  frequency: Q
-  unit: '%'
-  ticker: USDEC&IL Index
-- id: TOTALSL
-  category: Rates and Credit
-  name: Consumer credit
-  kind: pending
-  frequency: M
-  unit: million $
-  note: Exact Bloomberg series or matching units still needed.
-- id: CLSACBW027SBOG
-  category: Rates and Credit
-  name: Bank consumer loans
-  kind: period
-  frequency: W
-  unit: billion $
-  ticker: ALCBLLCN Index
-- id: REALLN
-  category: Rates and Credit
-  name: Bank real estate loans
-  kind: period
-  frequency: W
-  unit: billion $
-  ticker: ALCBRLES Index
-  note: Weekly source. Confirm aggregation before comparing to previous monthly data.
-- id: DRCCLACBS
-  category: Rates and Credit
-  name: Credit card delinquency rate
-  kind: period
-  frequency: Q
-  unit: '%'
-  ticker: USDECRED Index
-- id: M2SL
-  category: Rates and Credit
-  name: M2 money stock
-  kind: period
-  frequency: M
-  unit: billion $
-  ticker: M2 Index
-- id: DPSACBW027SBOG
-  category: Rates and Credit
-  name: Bank deposits
-  kind: period
-  frequency: W
-  unit: billion $
-  ticker: ALCLDEPO Index
-- id: WALCL
-  category: Rates and Credit
-  name: Fed balance sheet
-  kind: period
-  frequency: W
-  unit: USD mn
-  ticker: FARBAST Index
-- id: DFF
-  category: Daily Rates and Credit
-  name: Federal funds effective rate
-  kind: index
-  frequency: D
-  unit: '%'
-  ticker: FEDL01 Index
-  note: Effective rate date. Publication can be later.
-- id: WRESBAL
-  category: Rates and Credit
-  name: Bank reserves
-  kind: period
-  frequency: W
-  unit: USD mn
-  ticker: FARBRBFB Index
-- id: IPUTIL
-  category: Growth and Activity
-  name: Utilities output
-  kind: period
-  frequency: M
-  unit: index
-  ticker: IPMUUTIL Index
-  anchor: ip_mom
-- id: TSIFRGHT
-  category: Growth and Activity
-  name: Freight transportation index
-  kind: pending
-  frequency: M
-  unit: index (2000 = 100)
-  note: Exact Bloomberg series or matching units still needed.
-- id: RAILFRTCARLOADSD11
-  category: Growth and Activity
-  name: Rail freight carloads
-  kind: pending
-  frequency: M
-  unit: carloads
-  note: Exact Bloomberg series or matching units still needed.
-- id: TRFVOLUSM227SFWA
-  category: Growth and Activity
-  name: Vehicle miles traveled
-  kind: pending
-  frequency: M
-  unit: million miles
-  note: Exact Bloomberg series or matching units still needed.
-- id: CONF
-  category: Business Surveys
-  name: Conference Board confidence
-  kind: release
-  frequency: M
-  unit: index
-  ticker: CONCCONF Index
-- id: NFIB
-  category: Business Surveys
-  name: Small business optimism
-  kind: release
-  frequency: M
-  unit: index
-  ticker: SBOITOTL Index
-- id: EMPIRE
-  category: Business Surveys
-  name: Empire State manufacturing
-  kind: release
-  frequency: M
-  unit: index
-  ticker: EMPRGBCI Index
-- id: CHICAGO
-  category: Business Surveys
-  name: Chicago business barometer
-  kind: release
-  frequency: M
-  unit: index
-  ticker: CHPMINDX Index
-- id: CitiInflation
-  category: Monthly Observations
-  name: Citi US inflation surprise
-  kind: index
-  frequency: M
-  unit: points
-  ticker: CSIIUSD Index
-- id: Bloomberg
-  category: Daily Surprise Indices
-  name: Bloomberg US economic surprise
-  kind: index
-  frequency: D
-  unit: score
-  ticker: ECSURPUS Index
-- id: BEGrowth
-  category: Daily Surprise Indices
-  name: Bloomberg US growth
-  kind: index
-  frequency: D
-  unit: score
-  ticker: BCMPUSGR Index
-- id: BEInflation
-  category: Daily Surprise Indices
-  name: Bloomberg US inflation
-  kind: index
-  frequency: D
-  unit: score
-  ticker: BCMPUSIF Index
-- id: Industry
-  category: Daily Surprise Indices
-  name: US industry surprise index
-  kind: index
-  frequency: D
-  unit: score
-  ticker: ECSUINUS Index
-- id: Housing
-  category: Daily Surprise Indices
-  name: US housing surprise index
-  kind: index
-  frequency: D
-  unit: score
-  ticker: ECSUHOUS Index
-- id: Households
-  category: Daily Surprise Indices
-  name: US households surprise index
-  kind: index
-  frequency: D
-  unit: score
-  ticker: ECSUPEUS Index
-- id: Surveys
-  category: Daily Surprise Indices
-  name: US surveys surprise index
-  kind: index
-  frequency: D
-  unit: score
-  ticker: ECSUSUUS Index
-- id: Retail
-  category: Daily Surprise Indices
-  name: US retail surprise index
-  kind: index
-  frequency: D
-  unit: score
-  ticker: ECSURTUS Index
-- id: Labor
-  category: Daily Surprise Indices
-  name: US labor surprise index
-  kind: index
-  frequency: D
-  unit: score
-  ticker: ECSULBUS Index
-- id: Y2
-  category: Daily Rates and Credit
-  name: Y2
-  kind: market
-  frequency: D
-  unit: '%'
-  ticker: USGG2YR Index
-- id: IG
-  category: Daily Rates and Credit
-  name: IG
-  kind: market
-  frequency: D
-  unit: '%'
-  ticker: LUACOAS Index
-- id: HY
-  category: Daily Rates and Credit
-  name: HY
-  kind: market
-  frequency: D
-  unit: '%'
-  ticker: LF98OAS Index
-- id: cpi_mom
-  category: Inflation
-  name: CPI MoM SA
-  kind: release
-  frequency: M
-  unit: '%'
-  ticker: CPI CHNG Index
-  survey: true
-- id: EvtCPI
-  category: Release Surprises
-  name: CPI release surprise
-  kind: derived
-  frequency: Event
-  unit: native difference
-  note: Unscaled actual minus median. Minimum five responses. Pre-release poll vintage not guaranteed.
-  op: surprise
-  inputs:
-  - cpi_mom
-- id: EvtClaims
-  category: Release Surprises
-  name: Claims release surprise
-  kind: derived
-  frequency: Event
-  unit: native difference
-  note: Unscaled actual minus median. Minimum five responses. Pre-release poll vintage not guaranteed.
-  op: surprise
-  inputs:
-  - ICSA
-- id: core_cpi_mom
-  category: Inflation
-  name: Core CPI MoM SA
-  kind: release
-  frequency: M
-  unit: '%'
-  ticker: CPUPXCHG Index
-  survey: true
-- id: EvtCoreCPI
-  category: Release Surprises
-  name: CoreCPI release surprise
-  kind: derived
-  frequency: Event
-  unit: native difference
-  note: Unscaled actual minus median. Minimum five responses. Pre-release poll vintage not guaranteed.
-  op: surprise
-  inputs:
-  - core_cpi_mom
-- id: core_pce_mom
-  category: Inflation
-  name: Core PCE MoM
-  kind: release
-  frequency: M
-  unit: '%'
-  ticker: PCE CMOM Index
-  survey: true
-- id: EvtCorePCE
-  category: Release Surprises
-  name: CorePCE release surprise
-  kind: derived
-  frequency: Event
-  unit: native difference
-  note: Unscaled actual minus median. Minimum five responses. Pre-release poll vintage not guaranteed.
-  op: surprise
-  inputs:
-  - core_pce_mom
-- id: gdp_advance
-  category: Growth and Activity
-  name: GDP advance QoQ annualized
-  kind: release
-  frequency: Q
-  unit: '%'
-  ticker: GDP CQOQ Index
-  survey: true
-  overrides:
-    RELEASE_STAGE_OVERRIDE: A
-- id: EvtGDP
-  category: Release Surprises
-  name: GDP release surprise
-  kind: derived
-  frequency: Event
-  unit: native difference
-  note: Unscaled actual minus median. Minimum five responses. Pre-release poll vintage not guaranteed.
-  op: surprise
-  inputs:
-  - gdp_advance
-- id: EvtJoblessRate
-  category: Release Surprises
-  name: JoblessRate release surprise
-  kind: derived
-  frequency: Event
-  unit: native difference
-  note: Unscaled actual minus median. Minimum five responses. Pre-release poll vintage not guaranteed.
-  op: surprise
-  inputs:
-  - UNRATE
-- id: EvtManufacturing
-  category: Release Surprises
-  name: Manufacturing release surprise
-  kind: derived
-  frequency: Event
-  unit: native difference
-  note: Unscaled actual minus median. Minimum five responses. Pre-release poll vintage not guaranteed.
-  op: surprise
-  inputs:
-  - ism_manufacturing_pmi
-- id: payroll_change
-  category: Labor
-  name: Nonfarm payroll change
-  kind: release
-  frequency: M
-  unit: thousand
-  ticker: NFP TCH Index
-  survey: true
-- id: EvtPayroll
-  category: Release Surprises
-  name: Payroll release surprise
-  kind: derived
-  frequency: Event
-  unit: native difference
-  note: Unscaled actual minus median. Minimum five responses. Pre-release poll vintage not guaranteed.
-  op: surprise
-  inputs:
-  - payroll_change
-- id: retail_mom
-  category: Consumption and Housing
-  name: Retail sales MoM
-  kind: release
-  frequency: M
-  unit: '%'
-  ticker: RSTAMOM Index
-  survey: true
-- id: EvtSales
-  category: Release Surprises
-  name: Sales release surprise
-  kind: derived
-  frequency: Event
-  unit: native difference
-  note: Unscaled actual minus median. Minimum five responses. Pre-release poll vintage not guaranteed.
-  op: surprise
-  inputs:
-  - retail_mom
-- id: EvtServices
-  category: Release Surprises
-  name: Services release surprise
-  kind: derived
-  frequency: Event
-  unit: native difference
-  note: Unscaled actual minus median. Minimum five responses. Pre-release poll vintage not guaranteed.
-  op: surprise
-  inputs:
-  - ism_services_pmi
+
+# Section sets the date rule. Category sets the Excel tab. Each line is column ID: Bloomberg ticker.
+
+# Daily observations
+daily:
+  Daily Surprise Indices:
+    citi_economic_surprise_index_us: CESIUSD Index
+    Bloomberg: ECSURPUS Index
+    BEGrowth: BCMPUSGR Index
+    BEInflation: BCMPUSIF Index
+    Industry: ECSUINUS Index
+    Housing: ECSUHOUS Index
+    Households: ECSUPEUS Index
+    Surveys: ECSUSUUS Index
+    Retail: ECSURTUS Index
+    Labor: ECSULBUS Index
+  Daily Rates and Credit:
+    fed_fund_futures: FF1 Comdty
+    5y_5y_US_inflation_expectations: USGG5Y5Y Index
+    us_10_yr: USGG10YR Index
+    commercial_paper_spread: BICLUSSP Index
+    us_real_yield: USGGT10Y Index
+    baa_spread_daily: BICLB10Y Index
+    DFF: FEDL01 Index
+    Y2: USGG2YR Index
+    IG: LUACOAS Index
+    HY: LF98OAS Index
+  Daily Volatility and Risk:
+    global_financial_stress: GFSI Index
+    implied_vol_tsy: MOVE Index
+    bofa_flow: GFSIFLOW Index
+    bofa_liquidity_risk: GFSIRLIQ Index
+    vix: VIX Index
+  Daily Global Estimates:
+    world_ebitda_ntm: {ticker: MXWO Index, field: BEST_EBITDA, overrides: {BEST_FPERIOD_OVERRIDE: 1BF}}
+    world_eps_ntm: {ticker: MXWO Index, field: BEST_EPS, overrides: {BEST_FPERIOD_OVERRIDE: 1BF}}
+    world_sales_ntm: {ticker: MXWO Index, field: BEST_SALES, overrides: {BEST_FPERIOD_OVERRIDE: 1BF}}
+
+# Monthly index observations
+monthly:
+  Monthly Observations:
+    citi_inflation_surprise_global: CSIIGL Index
+    CitiInflation: CSIIUSD Index
+
+# Verified economic releases. Monthly unless W or Q is specified.
+releases:
+  Business Surveys:
+    ism_manufacturing_pmi: NAPMPMI Index
+    ism_services_pmi: NAPMNMI Index
+    china_headline_pmi: CPMINDX Index
+    ism_orders: NAPMNEWO Index
+    GACDFSA066MSFRBPHI: OUTFGAF Index
+    BACTSAMFRBDAL: DFEDGBA Index
+    CONF: CONCCONF Index
+    NFIB: SBOITOTL Index
+    EMPIRE: EMPRGBCI Index
+    CHICAGO: CHPMINDX Index
+  Inflation:
+    pce_yoy: PCE DEFY Index
+    core_pce_yoy: PCE CYOY Index
+    cpi_yoy: CPI YOY Index
+    core_cpi_yoy: CPI XYOY Index
+    CPILFESL: CPUPAXFE Index
+    cpi_mom: CPI CHNG Index
+    core_cpi_mom: CPUPXCHG Index
+    core_pce_mom: PCE CMOM Index
+  Growth and Activity:
+    ip_mom: IP CHNG Index
+    durable_mom: DGNOCHNG Index
+    orders_mom: TMNOCHNG Index
+    capex_mom: CGNOXAI% Index
+    construction_mom: CNSTTMOM Index
+    TCU: CPTICHNG Index
+    CFNAI: CFNAI Index
+    gdp_advance: {ticker: GDP CQOQ Index, frequency: Q, overrides: {RELEASE_STAGE_OVERRIDE: A}}
+  Consumption and Housing:
+    real_pce_mom: PCE CHNC Index
+    TOTALSA: SAARTOTL Index
+    PERMIT: NHSPATOT Index
+    HOUST: NHSPSTOT Index
+    HSN1F: NHSLTOT Index
+    retail_mom: RSTAMOM Index
+  Labor:
+    UNRATE: USURTOT Index
+    ICSA: {ticker: INJCJC Index, frequency: W}
+    CCSA: {ticker: INJCSP Index, frequency: W}
+    JTSQUR: JOLTQUIS Index
+    JTSJOR: JOLTOPEN Index
+    CIVPART: PRUSTOT Index
+    AWHAETP: AWH TOTL Index
+    U6RATE: USUDMAER Index
+    payroll_change: NFP TCH Index
+
+# Calculated locally. Survey inputs are requested automatically.
+formulas:
+  Monthly Observations:
+    baa_spreads_monthly: monthly_mean(baa_spread_daily)
+  Daily Global Estimates:
+    ebitda_12m_forward_exp_3m: change_3m(world_ebitda_ntm)
+    world_eps_forecast_3m_change: change_3m(world_eps_ntm)
+    world_sales_forecast_3m_change: change_3m(world_sales_ntm)
+  Business Surveys:
+    ism_neworders_over_inventories: ratio(ism_orders, ism_inventories)
+  Labor:
+    us_jobless_claims_sa_smoothed: ma4(ICSA)
+  Consumption and Housing:
+    us_real_personal_income: deflate(personal_income, PCEPI)
+  Release Surprises:
+    EvtCPI: surprise(cpi_mom)
+    EvtClaims: surprise(ICSA)
+    EvtCoreCPI: surprise(core_cpi_mom)
+    EvtCorePCE: surprise(core_pce_mom)
+    EvtGDP: surprise(gdp_advance)
+    EvtJoblessRate: surprise(UNRATE)
+    EvtManufacturing: surprise(ism_manufacturing_pmi)
+    EvtPayroll: surprise(payroll_change)
+    EvtSales: surprise(retail_mom)
+    EvtServices: surprise(ism_services_pmi)
+
+# No verified publication date. Retain in the audit cache only.
+period_only:
+  Business Surveys:
+    new_export_orders_chinese_pmi: {ticker: CPMINEXO Index, anchor: china_headline_pmi}
+    ism_inventories: {ticker: NAPMINV Index, anchor: ism_manufacturing_pmi}
+  Rates and Credit:
+    us_credit_standards: SLDETIGT Index
+    TOTLL: ALCBLOAN Index
+    BUSLOANS: ALCBC&IL Index
+    DRSDCILM: USDEC&IL Index
+    CLSACBW027SBOG: ALCBLLCN Index
+    REALLN: ALCBRLES Index
+    DRCCLACBS: USDECRED Index
+    M2SL: M2 Index
+    DPSACBW027SBOG: ALCLDEPO Index
+    WALCL: FARBAST Index
+    WRESBAL: FARBRBFB Index
+  Consumption and Housing:
+    personal_income: {ticker: PITL Index, anchor: pce_yoy}
+    PCEC96: {ticker: PCE CONC Index, anchor: real_pce_mom}
+    DSPIC96: {ticker: PIDSDCWT Index, anchor: pce_yoy}
+    RSAFS: {ticker: RSTATOTL Index, anchor: retail_mom}
+    PSAVERT: {ticker: PIDSDPS Index, anchor: pce_yoy}
+  Growth and Activity:
+    INDPRO: {ticker: IP Index, anchor: ip_mom}
+    DGORDER: {ticker: DGNOTOT Index, anchor: durable_mom}
+    AMTMNO: {ticker: TMNOTOT Index, anchor: orders_mom}
+    HTRUCKSSAAR: USASHVTK Index
+    TTLCONS: {ticker: CNSTTOTA Index, anchor: construction_mom}
+    IPMAN: {ticker: IPMG Index, anchor: ip_mom}
+    IPUTIL: {ticker: IPMUUTIL Index, anchor: ip_mom}
+  Labor:
+    PAYEMS: {ticker: NFP T Index, anchor: payroll_change}
+    TEMPHELPS: {ticker: USESTEMP Index, anchor: payroll_change}
+    IURSA: {ticker: INJCRATE Index, anchor: ICSA}
+    COVEMP: INJCCEMP Index
+  Inflation:
+    CPIAUCSL: {ticker: CPI INDX Index, anchor: cpi_yoy}
+    PCEPI: {ticker: PCE DEF Index, anchor: pce_yoy}
+    PCEPILFE: {ticker: PCE CORE Index, anchor: core_pce_yoy}
+    PPIACO: PCAC Index
+    AHETPI: {ticker: USHE TOT Index, anchor: payroll_change}
+    CORESTICKM159SFRBATL: SCPICS12 Index
+    PCETRIM12M159SFRBDAL: MPCEPCEY Index
+
+# Awaiting an exact mapping. No requests.
+pending:
+  Growth and Activity:
+    cycle_indicator_us: null
+    CMRMTSPL: null
+    NEWORDER: null
+    ISRATIO: null
+    TSIFRGHT: null
+    RAILFRTCARLOADSD11: null
+    TRFVOLUSM227SFWA: null
+  Markets and Sentiment:
+    us_eq_sentiment: null
+    trmi_equity_global_corporate_fundamentals_news: null
+    trmi_equity_global_corporate_fundamentals_social: null
+    trmi_equity_global_emotion_news: null
+    trmi_equity_global_uncertainty_news: null
+    trmi_us_emotion_social: null
+  Global Fundamentals:
+    ebitda_momentum_world: null
+  Consumption and Housing:
+    W875RX1: null
+    RRSFS: null
+    MSACSR: null
+  Labor:
+    AWHMAN: null
+    JTSLDR: null
+  Inflation:
+    ECIWAG: null
+    GASREGW: null
+    MEDCPIM158SFRBCLE: null
+  Rates and Credit:
+    TOTALSL: null

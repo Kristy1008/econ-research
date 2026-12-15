@@ -8,7 +8,7 @@ Every sheet has a `Date` column, one column per variable and numeric values. The
 
 ## Which date should I use?
 
-| Series | Bloomberg identifier | Meaning of Excel Date | Where to look |
+| Series | Bloomberg identifier | Meaning of Date | Where to look |
 |---|---|---|---|
 | Citi US Economic Surprise | `CESIUSD Index` | Daily index observation | Daily Surprise Indices |
 | Bloomberg ECO US Surprise | `ECSURPUS Index` | Daily index observation | Daily Surprise Indices |
@@ -18,13 +18,13 @@ Every sheet has a `Date` column, one column per variable and numeric values. The
 | US equity implied volatility | `VIX Index` | Daily market observation | Daily Volatility and Risk → `vix` |
 | CPI month-over-month change | `CPI CHNG Index` | Verified announcement date | Inflation → `cpi_mom` |
 | CPI surprise | Actual CPI change less the matched poll median | Same verified CPI announcement date | Release Surprises → `EvtCPI` |
-| CPI index level | `CPI INDX Index` | Only the reference period is available in this mapping | Parquet → `CPIAUCSL` |
+| CPI index level | `CPI INDX Index` | Only the reference period is available in this mapping | Audit cache only → `CPIAUCSL` |
 
 **Frequency and release timing answer different questions.** A daily history tells us which dates carry index readings. It does not establish when each reading became available to a user. This collector requests daily history, including for benchmarks that update intraday. It does not assume an index reading was known at the open, at an announcement earlier that day or by a particular trading cutoff.
 
-- **Market indices.** [ICE MOVE](https://developer.ice.com/fixed-income-data-services/catalog/ice-data-indices-move-index) and [Cboe VIX](https://www.cboe.com/tradable_products/vix/faqs) are volatility benchmarks. Each has daily observations here. Neither needs a separate economic announcement date to appear in Excel.
+- **Market indices.** [ICE MOVE](https://developer.ice.com/fixed-income-data-services/catalog/ice-data-indices-move-index) and [Cboe VIX](https://www.cboe.com/tradable_products/vix/faqs) are volatility benchmarks. Both exports use daily observations for these series without requiring a separate economic announcement date.
 - **Surprise indices.** The daily Citi and Bloomberg series have their own observation calendars. A reading can exist on a day without a CPI or payroll release. The two Citi inflation surprise histories have monthly stamps in the reviewed Bloomberg data. They are kept monthly, with no interpolation.
-- **Official releases.** The [November 2024 CPI report](https://www.bls.gov/news.release/archives/cpi_12112024.htm) was released on December 11, 2024. For that report, Excel uses December 11. November 30 is the reference-period label. Only the date is recorded, even if the agency also provides a time.
+- **Official releases.** The [November 2024 CPI report](https://www.bls.gov/news.release/archives/cpi_12112024.htm) was released on December 11, 2024. For that report, both exports use December 11. November 30 is the reference-period label. Only the date is recorded, even if the agency also provides a time.
 - **Publication lags.** For example, the [New York Fed](https://www.newyorkfed.org/markets/reference-rates/effr) publishes the effective federal funds rate for the prior business day. `DFF` in the daily rates sheet follows the Bloomberg observation stamp. A backtest must account for the separate publication lag.
 
 ## How the collector verifies a release
@@ -38,48 +38,73 @@ Both checks use Bloomberg. They do not independently confirm an agency timestamp
 
 ## Run locally
 
-Use Python 3.11 or later on a workstation with an authorized Bloomberg Desktop session. Install `blpapi` from your approved Bloomberg distribution. From the repository root, run the following commands.
+Use Python 3.11 or later with an authorized Bloomberg Desktop session. Install `blpapi` from your approved Bloomberg distribution. Install the remaining packages once in the interpreter you use to run the file.
 
 ```powershell
 python -m pip install pandas pyarrow pyyaml xlsxwriter
-python pull_data.py --plan
-python pull_data.py
 ```
 
-- The first run defaults to a 126-calendar-day review window through the previous completed weekday. Some historical requests include extra reference periods to match later announcements. Use `--start YYYY-MM-DD` for an approved historical extension.
-- `--plan` previews the request ranges without connecting. Later runs use the request history in Parquet. Inspect provider failures before using `--retry-failed`.
-- To change the workbook, edit `category` in [config.yml](config.yml), close Excel and run `python pull_data.py --offline`. This rebuilds the files from the existing cache. A category containing different date conventions is split into separate tabs.
-- By default the script writes `data/economic_data.xlsx` and `data/economic_data.parquet` next to the script. Set `output_dir` or use `--output-dir PATH` to change the location. Keep both files local. The collector uses Bloomberg Desktop only.
+1. Edit the first lines of [config.yml](config.yml) and save.
+2. Close the output workbook. Right-click [pull_data.py](pull_data.py) and choose **Run Python File** in your editor or **Run with Python** in Windows. No arguments or date prompts are required.
+3. Open `data/economic_data.parquet` or `data/economic_data.xlsx` next to the script. Both use the same values and dates.
 
-## Read dates from Parquet
+```yaml
+start_date: 2026-08-10
+end_date: auto
+output_dir: data
+```
 
-Filter `record_type` before analysis. Raw calendar checks, lookback rows, conflicts and archived definitions can otherwise be mistaken for extra observations.
+Both endpoints are inclusive. Use `YYYY-MM-DD` for a fixed end date through yesterday. `auto` uses the last weekday before today on the workstation. It skips weekends without checking holidays. A shorter range limits the exports and preserves cached history. The collector may request earlier reference periods to verify announcements inside the range.
+
+### Edit the variable list
+
+The section sets the date rule. The category sets the Excel tab. Each ordinary line maps an output column to a Bloomberg security.
+
+```yaml
+daily:
+  Daily Volatility and Risk:
+    vix: VIX Index
+releases:
+  Inflation:
+    cpi_mom: CPI CHNG Index
+  Labor:
+    ICSA: {ticker: INJCJC Index, frequency: W}
+formulas:
+  Release Surprises:
+    EvtCPI: surprise(cpi_mom)
+```
+
+- Rename a category or move a line between categories within the same section to reorganize Excel. Keep IDs unique and update formula inputs when renaming them.
+- `daily` and `monthly` use the observation date and default to `PX_LAST`. Specify a different `field` or Bloomberg `overrides` only when the series requires it.
+- `releases` uses monthly reference periods by default. Set `frequency: W` for weekly releases or `frequency: Q` for quarterly releases. The collector selects the release fields and automatically adds the survey fields needed by `surprise(...)`.
+- `formulas` runs locally. `period_only` keeps reference-period data in the audit cache. An optional `anchor` supplies a candidate for review only. `pending` retains unmapped names without a Bloomberg request.
+
+## Read the Parquet file
+
+`Date` is the first column, followed by one numeric column per eligible variable. Dates are sorted, unique and include every date with at least one eligible value in the range. There is no extra index column. The default configuration has 86 eligible variables. An eligible variable keeps its column even if the whole selected range is empty for that series.
 
 ```python
 import pandas as pd
 
 data = pd.read_parquet("data/economic_data.parquet")
-data = data.loc[data["record_type"].eq("data")]
-
-releases = data.loc[data["release_verified"]].pivot(
-    index="actual_release_date", columns="id", values="value"
-)
-daily = data.loc[
-    data["id"].isin(["citi_economic_surprise_index_us", "Bloomberg", "implied_vol_tsy", "vix"])
-].pivot(index="observation_date", columns="id", values="value")
+print(data[["Date", "vix", "implied_vol_tsy", "cpi_mom", "ICSA"]].tail(3))
 ```
 
-| Column | Meaning |
+**Missing values stay null in Parquet and blank in Excel.** A blank means there is no eligible value for that date. Possible reasons include no announcement, a missing vendor value, insufficient history or a failed date check. A reported zero is retained. There is no forward fill, interpolation or backfill.
+
+For an event study, use each verified release once. Carrying a CPI surprise forward would count the same news on many days. For a daily strategy, build a separate as-of series for persistent levels. Apply the publication lag and trading cutoff first, then carry the last available level with an explicit age limit. Never fill a release surprise across days. A daily observation date alone cannot establish intraday availability.
+
+### Incremental updates and audit history
+
+Keep `data/.cache/bloomberg.parquet` with the exports when moving the folder. It stores raw responses, date checks and request history for incremental pulls. The first run with the previous long-form export preserves it in this cache before replacing the visible Parquet file. If the cache is missing beside an existing wide file, restore the cache before updating. All Bloomberg data stays local.
+
+Optional commands for checking a large change or rebuilding from saved history are available from the repository folder.
+
+| Command | Action |
 |---|---|
-| `actual_release_date` | Verified publication date or latest verified input date for a derived value |
-| `release_verified` | True for eligible release rows. False is expected for daily market indices. |
-| `observation_date` | Date attached to a market, estimate, index reading or calculation on those readings |
-| `reference_period` | Economic period described by the observation |
-| `provider_date` | Bloomberg row key for source records, or the input calendar label for a calculation |
-| `provider_release_date` | Historical date reported by the provider before verification |
-| `calendar_candidate` | Matching period on a related release calendar, retained for review only |
-| `collected_utc` | UTC acquisition timestamp, or the latest input acquisition for a calculation. It cannot establish historical publication timing. |
-| `date_status` | Explanation of the assigned date or the reason verification failed |
+| `python pull_data.py --plan` | Preview requested ranges without connecting to Bloomberg or changing files. |
+| `python pull_data.py --offline` | Rebuild both exports using only the local cache. |
+| `python pull_data.py --retry-failed` | Retry failed requests after checking provider errors. |
 
 ## Series directory
 
@@ -87,14 +112,14 @@ daily = data.loc[
 
 This directory covers all **147 configured IDs**. It describes the date rule for each variable. Actual availability depends on the sample, permissions and checks. A category without eligible observations is omitted when other categories have data. Empty variable headings are grouped and collapsed on the right.
 
-| Date rule | Configured series | Excel treatment |
+| Date rule | Configured series | Export treatment |
 |---|---:|---|
 | Daily observations | 31 | Four Daily tabs |
 | Monthly observations | 3 | Monthly Observations |
 | Direct macro releases | 41 | Verified dates only |
 | Calculations using verified releases | 11 | Latest verified input date |
-| Period-only economic levels | 36 | No dated Excel values |
-| Calculations with unverified inputs | 2 | No dated Excel values |
+| Period-only economic levels | 36 | Audit cache only |
+| Calculations with unverified inputs | 2 | Audit cache only |
 | Pending definitions | 23 | No request until mapped |
 
 ### Daily Surprise Indices
@@ -302,7 +327,7 @@ These mappings retrieve a reference-period value that may have been revised. The
 
 ### Calculations awaiting release dates
 
-The values can be calculated in Parquet. At least one input currently lacks a verified release date.
+These calculations stay in the audit cache because at least one input lacks a verified release date.
 
 | Variable ID | Calculation | Inputs |
 |---|---|---|

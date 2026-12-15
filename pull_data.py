@@ -1,11 +1,7 @@
-"""Bloomberg Desktop macro data review. Python 3.11+ with blpapi, pandas, pyarrow,
-pyyaml and xlsxwriter. Use python pull_data.py --plan to inspect the scope offline.
-Run python pull_data.py to update the two local files. For category edits use
-python pull_data.py --offline. Override the location with --output-dir PATH.
-The Parquet is the durable cache. Filter record_type == 'data' for current definitions.
-Excel has separate tabs for verified releases and dated index or market observations.
-Parquet retains other observations, date checks and earlier versions.
-Read the request ledger with read(parquet_path)[1]. Never publish outputs.
+"""Edit start_date and end_date in config.yml, save it, then run this file.
+The Excel and Parquet exports share one date panel with missing values left blank.
+Keep data/.cache with the outputs for incremental updates and release verification.
+Use --plan for a read-only preview or --offline for a cache-only rebuild.
 """
 import argparse
 from collections import defaultdict
@@ -15,6 +11,7 @@ import json
 import math
 from pathlib import Path
 import re
+import shutil
 import time
 
 import pandas as pd
@@ -28,39 +25,113 @@ RAW = ["stream", "layout", "provider_date", "value", "provider_release_date",
        "survey_median", "survey_n", "collected_utc", "version", "ticker", "field"]
 DATES = ["provider_date", "provider_release_date", "reference_period", "observation_date",
          "actual_release_date", "calendar_candidate", "comparison_date"]
-TYPES = {"release", "market", "index", "period", "pending", "derived"}
+SECTIONS = ("daily", "monthly", "releases", "formulas", "period_only", "pending")
 OPS = {"ma4": 1, "surprise": 1, "monthly_mean": 1, "change_3m": 1, "deflate": 2, "ratio": 2}
 
 
+class UniqueLoader(yaml.SafeLoader):
+    """A repeated ticker ID or category must not silently replace earlier settings."""
+    def construct_mapping(self, node, deep=False):
+        result = super().construct_mapping(node, deep)
+        if len(result) != len(node.value):
+            raise ValueError(f"Duplicate YAML key near line {node.start_mark.line + 1}")
+        return result
+
+
+def variable(section, category, key, spec):
+    if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_]+", key) or key.lower() == "date":
+        raise ValueError(f"Invalid or reserved column ID {key!r}")
+    r = dict(id=key, category=category)
+    if section == "pending":
+        if spec is not None:
+            raise ValueError(f"Move {key} to a dated section before assigning a ticker.")
+        return dict(r, kind="pending")
+    if section == "formulas":
+        match = re.fullmatch(r"(\w+)\(([^()]*)\)", str(spec))
+        if not match:
+            raise ValueError(f"Use function(input, ...) for {key}")
+        op, args = match.groups()
+        inputs = [v.strip() for v in args.split(",")]
+        if OPS.get(op) != len(inputs):
+            raise ValueError(f"Unknown formula or wrong input count for {key}")
+        freq = {"monthly_mean": "M", "change_3m": "D", "ma4": "W", "surprise": "Event"}
+        return dict(r, kind="derived", op=op, inputs=inputs, frequency=freq.get(op, "M"))
+    options = {"ticker": spec} if isinstance(spec, str) else spec
+    if not isinstance(options, dict) or not isinstance(options.get("ticker"), str) or not options["ticker"].strip():
+        raise ValueError(f"Missing ticker for {key}")
+    unknown = set(options) - {"ticker", "overrides", "enabled", "field", "frequency", "anchor"}
+    if unknown or not isinstance(options.get("enabled", True), bool):
+        raise ValueError(f"Check options for {key}: {unknown}")
+    if not isinstance(options.get("overrides", {}), dict):
+        raise ValueError(f"Expected a mapping of Bloomberg overrides for {key}")
+    if section == "releases" and "field" in options:
+        raise ValueError(f"{key} uses verified release fields automatically")
+    if "frequency" in options and (section != "releases" or options["frequency"] not in ("W", "M", "Q")):
+        raise ValueError(f"Frequency is only used for weekly, monthly or quarterly releases: {key}")
+    r.update(options)
+    r["kind"] = {"releases": "release", "period_only": "period"}.get(section, "index")
+    r.setdefault("frequency", "D" if section == "daily" else "M")
+    return r
+
+
 def load(path):
-    config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    config = yaml.load(path.read_text(encoding="utf-8"), Loader=UniqueLoader)
+    if not isinstance(config, dict):
+        raise ValueError("Expected a YAML mapping")
+    unknown = set(config) - set(SECTIONS) - {"start_date", "end_date", "output_dir", "batch_size"}
+    if unknown:
+        raise ValueError(f"Unknown config settings: {unknown}")
+    config.setdefault("batch_size", 12)
+    config.setdefault("output_dir", "data")
+    if not 1 <= config["batch_size"] <= 50:
+        raise ValueError("batch_size must be between 1 and 50")
     items = {}
-    for r in config["variables"]:
-        k = r["id"]
-        if k in items or not re.fullmatch(r"[A-Za-z0-9_]+", k):
-            raise ValueError(f"Duplicate or invalid ID {k}")
-        if r["kind"] not in TYPES or not str(r["category"]).strip():
-            raise ValueError(f"Check kind or category for {k}")
-        if r["kind"] not in ("derived", "pending") and not r.get("ticker"):
-            raise ValueError(f"Missing ticker for {k}")
-        if r["kind"] == "derived" and OPS.get(r["op"]) != len(r["inputs"]):
-            raise ValueError(f"Unknown formula or wrong input count for {k}")
-        if r.get("enabled", True) not in (True, False):
-            raise ValueError(f"Invalid enabled setting for {k}")
-        items[k] = r
+    for section in SECTIONS:
+        for category, rows in (config.get(section) or {}).items():
+            if not isinstance(category, str) or not category.strip() or not isinstance(rows, dict):
+                raise ValueError(f"Check the category and variables in {section}")
+            for key, spec in rows.items():
+                if key in items:
+                    raise ValueError(f"Duplicate variable {key}")
+                items[key] = variable(section, category, key, spec)
+    if not items:
+        raise ValueError("No variables configured")
+    for key, r in items.items():
+        for dep in r.get("inputs", []) + ([r["anchor"]] if r.get("anchor") else []):
+            if dep not in items:
+                raise ValueError(f"Unknown input {dep} in {key}")
+            if items[dep]["kind"] in ("derived", "pending"):
+                raise ValueError(f"{key} needs a direct source for {dep}")
+        if r.get("op") == "surprise":
+            source = items[r["inputs"][0]]
+            if source["kind"] != "release":
+                raise ValueError(f"{key} needs an economic release")
+            source["survey"] = True
     mapped = {}
-    for r in items.values():
+    for key, r in items.items():
         if r["kind"] not in ("pending", "derived") and r.get("enabled", True):
             code = stream_id(r)
             if code in mapped:
-                raise ValueError(f"Duplicate Bloomberg stream for {mapped[code]} and {r['id']}. Reuse one input.")
-            mapped[code] = r["id"]
-        for dep in r.get("inputs", []) + ([r["anchor"]] if r.get("anchor") else []):
-            if dep not in items:
-                raise ValueError(f"Unknown dependency {dep}")
-    if not 1 <= config["batch_size"] <= 50 or config["review_days"] < 1:
-        raise ValueError("Check batch_size and review_days")
+                raise ValueError(f"Duplicate Bloomberg stream for {mapped[code]} and {key}")
+            mapped[code] = key
     return config, items
+
+
+def bounds(config, start_override=None, end_override=None, today=None):
+    yesterday = (today or date.today()) - timedelta(days=1)
+    start = start_override or config.get("start_date")
+    end = end_override or config.get("end_date", "auto")
+    if end is None or end == "auto":
+        end = yesterday
+        while end.weekday() >= 5:
+            end -= timedelta(days=1)
+    try:
+        start, end = date.fromisoformat(str(start)), date.fromisoformat(str(end))
+    except ValueError as exc:
+        raise ValueError("Use YYYY-MM-DD for start_date and YYYY-MM-DD or auto for end_date.") from exc
+    if start > end or end > yesterday:
+        raise ValueError("Use an ordered date range ending yesterday or earlier.")
+    return start.isoformat(), end.isoformat()
 
 
 def request_spec(r, layout):
@@ -257,7 +328,7 @@ def plan(items, ledger, raw, start, end, retry):
                     a = max(a, start)
                 jobs.append((r, layout, a, b))
     if held:
-        print("Held after provider errors. Inspect the Parquet request ledger before --retry-failed:", ", ".join(sorted(held)))
+        print("Held after provider errors. Inspect the cache request ledger before --retry-failed:", ", ".join(sorted(held)))
     return jobs
 
 
@@ -320,7 +391,7 @@ def acquire(client, jobs, raw, ledger, batch_size, checkpoint):
 
 EXTRA = ["id", "category", "record_type", "date_status", "reference_period",
          "observation_date", "actual_release_date", "calendar_candidate",
-         "comparison_date", "unit", "formula", "check_value", "check_median"]
+         "comparison_date", "formula", "check_value", "check_median"]
 COLUMNS = RAW + EXTRA
 
 
@@ -357,7 +428,7 @@ def annotate(items, raw, end, ledger=()):
                 assigned[p["provider_release_date"]].add(dt)
         series[k] = {}
         for p in observations:
-            q = dict(p, id=k, category=r["category"], unit=r["unit"], record_type="data",
+            q = dict(p, id=k, category=r["category"], record_type="data",
                      actual_release_date=None, calendar_candidate=None)
             output.append(q)
             dt = p["provider_date"]
@@ -432,7 +503,7 @@ def calculate(r, series, end):
         observed = all(p.get("observation_date") for p in inputs)
         candidates = [p.get("actual_release_date") or p.get("calendar_candidate") for p in inputs]
         result.append(dict(id=r["id"], category=r["category"], record_type="data",
-                           layout="derived", unit=r["unit"], provider_date=dt, value=value,
+                           layout="derived", provider_date=dt, value=value,
                            formula=op + "(" + ", ".join(ids) + ")", comparison_date=comparison,
                            collected_utc=max(p["collected_utc"] for p in inputs),
                            reference_period=None if observed else dt,
@@ -482,42 +553,57 @@ def calculate(r, series, end):
 def panel_basis(r):
     """Choose a single calendar per variable before looking at any missing values."""
     kind = r["kind"]
-    if kind in ("market", "index") or (
+    if kind == "index" or (
         kind == "derived" and r["op"] in ("monthly_mean", "change_3m")
     ):
         return {"D": "Daily", "M": "Monthly"}.get(r["frequency"], "Observations")
     return "Releases"
 
 
-def workbook(path, items, frame):
-    """Separate verified releases from market, index and estimate observations."""
+def make_panel(items, frame, start, end):
+    """Build the one sparse date grid used by both exports. Never fill or shift."""
+    enabled = {k: r for k, r in items.items() if r.get("enabled", True)}
+    if not enabled:
+        raise ValueError("Enable at least one variable in the configuration.")
+
+    # Keep column order stable even when a short interval has no releases.
+    direct = {k for k, r in enabled.items() if r["kind"] in ("index", "release")}
+    columns = [k for k, r in enabled.items() if k in direct or (
+        r["kind"] == "derived" and all(dep in direct for dep in r["inputs"]))]
+    valid = frame.record_type.eq("data") & frame.value.notna() & frame.id.isin(columns)
+    timing = frame.id.map({k: panel_basis(r) for k, r in enabled.items()})
+    release = valid & timing.eq("Releases") & frame.release_verified.eq(True)
+    observation = valid & timing.isin(["Daily", "Monthly", "Observations"])
+    parts = []
+    for mask, field in [(release, "actual_release_date"), (observation, "observation_date")]:
+        part = frame.loc[mask & frame[field].notna(), ["id", field, "value"]].copy()
+        part["Date"] = pd.to_datetime(part.pop(field)).dt.normalize()
+        parts.append(part.loc[part.Date.between(start, end)])
+    points = pd.concat(parts, ignore_index=True)
+    duplicate = points.duplicated(["id", "Date"], keep=False)
+    if duplicate.any():
+        ids = ", ".join(points.loc[duplicate, "id"].unique())
+        raise ValueError(f"Multiple values for the same variable and date for {ids}. Check the cache.")
+    print(f"Verified releases: {len(parts[0])} values. Dated observations: {len(parts[1])} values.")
+    result = points.pivot(index="Date", columns="id", values="value")
+    result = result.reindex(columns=columns).astype("float64").sort_index()
+    result.index = pd.DatetimeIndex(result.index, name="Date")
+    result.columns.name = None
+    return result.reset_index()
+
+
+def workbook(path, items, panel):
+    """Keep each worksheet on its own observation or release calendar."""
     from xlsxwriter import Workbook
 
     panels = defaultdict(list)
-    basis = {}
-    for key, r in items.items():
-        if r.get("enabled", True):
-            basis[key] = panel_basis(r)
-            panels[r["category"], basis[key]].append(key)
+    values_by_date = panel.set_index("Date")
+    for key in values_by_date:
+        r = items[key]
+        panels[r["category"], panel_basis(r)].append(key)
     if not panels:
-        raise ValueError("Enable at least one variable in the configuration.")
-
-    valid = frame.record_type.eq("data") & frame.value.notna()
-    calendar = frame.id.map(basis)
-    releases = valid & calendar.eq("Releases") & frame.release_verified.eq(True)
-    observations = valid & calendar.isin(["Daily", "Monthly", "Observations"])
-    rows = []
-    for mask, field in [(releases, "actual_release_date"), (observations, "observation_date")]:
-        part = frame.loc[mask & frame[field].notna(), ["id", field, "value"]].copy()
-        part["Date"] = pd.to_datetime(part.pop(field)).dt.normalize()
-        rows.append(part)
-    active = pd.concat(rows, ignore_index=True)
-    duplicate = active.duplicated(["id", "Date"], keep=False)
-    if duplicate.any():
-        ids = ", ".join(active.loc[duplicate, "id"].unique())
-        raise ValueError(f"Multiple values for the same variable and date for {ids}. Check the Parquet.")
-    available = set(active.id)
-    print(f"Verified releases: {len(rows[0])} values. Dated observations: {len(rows[1])} values.")
+        panels["Data", "Observations"] = []
+    available = set(values_by_date.dropna(axis=1, how="all").columns)
     tmp = path.with_name(path.stem + ".partial.xlsx")
     colors = {"Releases": "#165565", "Daily": "#25466A", "Monthly": "#805520",
               "Observations": "#594675"}
@@ -541,8 +627,7 @@ def workbook(path, items, frame):
             # Keep blank headings together and collapsed so the visible panel stays compact.
             empty = [k for k in ids if k not in available]
             columns = values + empty
-            data = active[active.id.isin(values)].pivot(index="Date", columns="id", values="value")
-            data = data.reindex(columns=values).sort_index()
+            data = values_by_date.loc[:, values].dropna(how="all")
             if len(data) >= 1048576 or len(columns) >= 16384:
                 raise ValueError(f"Split {category} in config.yml and run --offline.")
             title = re.sub(r"[\[\]:*?/\\]", " ", category).strip()[:31].strip("'") or "Series"
@@ -577,69 +662,97 @@ def workbook(path, items, frame):
                     else:
                         ws.write_number(i, j, float(value), value_fmt)
     tmp.replace(path)
-    return len(names), len(available), len(active)
+    return len(names)
+
+
+PANEL = b"econ_date_panel_v1"
+
+
+def cache_source(cache, export):
+    """Support the original long-form file without treating wide values as receipts."""
+    if export.exists():
+        metadata = pq.read_schema(export).metadata or {}
+        if META in metadata:
+            return cache if cache.exists() else export
+        if PANEL not in metadata:
+            raise ValueError(f"Unrecognized export {export}. Choose a different output_dir.")
+        if not cache.exists():
+            raise FileNotFoundError(f"Restore {cache} before updating. The wide file has no raw history.")
+    return cache
+
+
+def migrate(source, cache):
+    """Preserve the old file byte for byte before replacing the visible export."""
+    if source == cache:
+        return
+    tmp = cache.with_suffix(".parquet.partial")
+    shutil.copyfile(source, tmp)
+    if read(tmp) != read(source):
+        raise RuntimeError("Migration check failed. The original export is unchanged.")
+    tmp.replace(cache)
+    print(f"Previous long-form file preserved in {cache}")
+
+
+def export(folder, items, panel):
+    # Stage both exports before replacing the wide file. An open Excel workbook
+    # must not damage the cache or trigger another historical download.
+    path = folder / "economic_data.parquet"
+    tmp = path.with_suffix(".parquet.partial")
+    table = pa.Table.from_pandas(panel, preserve_index=False)
+    table = table.replace_schema_metadata({**(table.schema.metadata or {}), PANEL: b"1"})
+    pq.write_table(table, tmp, compression="zstd")
+    excel = folder / "economic_data.xlsx"
+    sheets = workbook(excel, items, panel)
+    tmp.replace(path)
+    print(f"{len(panel)} dates, {len(panel.columns) - 1} variables, {sheets} Excel tabs.")
+    print(path, excel, sep="\n")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=CFG)
     parser.add_argument("--output-dir", type=Path)
-    parser.add_argument("--start", type=date.fromisoformat, help="Explicitly authorize coverage from this date")
-    parser.add_argument("--end", type=date.fromisoformat, help="Last completed date, YYYY-MM-DD")
+    parser.add_argument("--start", type=date.fromisoformat, help="Optional start_date override")
+    parser.add_argument("--end", type=date.fromisoformat, help="Optional end_date override")
     parser.add_argument("--plan", action="store_true", help="Preview requests without a connection")
-    parser.add_argument("--offline", action="store_true", help="Reclassify and export existing data only")
+    parser.add_argument("--offline", action="store_true", help="Rebuild the selected dates from cache")
     parser.add_argument("--retry-failed", action="store_true")
     args = parser.parse_args()
     config, items = load(args.config)
-    folder = args.output_dir or (CFG.parent / Path(config['output_dir']))
+    start, end = bounds(config, args.start, args.end)
+    folder = args.output_dir or (CFG.parent / Path(config["output_dir"]))
     if not args.plan and (not folder.anchor and re.match(r"^[A-Za-z]:", str(folder))
                           or folder.anchor and not Path(folder.anchor).exists()):
-        parser.error("Output drive unavailable. Mount it or specify --output-dir PATH.")
-    parquet = folder / "economic_data.parquet"
-    excel = folder / "economic_data.xlsx"
-    raw, ledger = read(parquet)
-    yesterday = date.today() - timedelta(days=1)
-    end = args.end or yesterday
-    if not args.end:
-        while end.weekday() >= 5:
-            end -= timedelta(days=1)  # Weekend observations enter the next completed weekday batch.
-    # Follow the existing coverage forward across long holidays and offline periods.
-    past = [date.fromisoformat(p["end"]) for p in ledger if p["status"] in ("Empty", "Saved")]
-    initial = [date.fromisoformat(p["start"]) for p in ledger
-               if p["layout"] == "check" or "ACTUAL_RELEASE" not in p["fields"]]
-    start = args.start or (min(initial) if initial else end - timedelta(days=config["review_days"]-1))
-    if end > yesterday or start > end:
-        parser.error("Use a valid interval through yesterday or earlier.")
-    if args.offline and not parquet.exists():
-        parser.error("No cached Parquet file in the selected directory.")
-    jobs = [] if args.offline else plan(items, ledger, raw, start.isoformat(), end.isoformat(), args.retry_failed)
-    print(f"{len(items)} variables, {sum(bool(r.get('priority')) for r in items.values())} priority. "
-          f"{len(jobs)} security requests before batching. Output: {folder}")
+        parser.error("Output drive unavailable. Check output_dir in config.yml.")
+    cache = folder / ".cache" / "bloomberg.parquet"
+    source = cache_source(cache, folder / "economic_data.parquet")
+    if args.offline and not source.exists():
+        parser.error("No cached Bloomberg history in the selected directory.")
+    raw, ledger = read(source)
+    jobs = [] if args.offline else plan(items, ledger, raw, start, end, args.retry_failed)
+    print(f"{start} through {end}, {len(jobs)} security requests before batching. Output: {folder}")
     if args.plan:
         for r, layout, a, b in jobs:
             print(r["id"], r["ticker"], layout, *request_spec(r, layout), a, b)
         return
-    folder.mkdir(parents=True, exist_ok=True)
-    through = max(past, default=end) if args.offline else max([end] + past)
+
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    migrate(source, cache)
 
     def checkpoint():
-        # Preserve raw records after every batch, including requests returning no rows.
-        save(parquet, pd.DataFrame(raw, columns=COLUMNS), ledger)
+        save(cache, pd.DataFrame(raw, columns=COLUMNS), ledger)
 
     if jobs:
-        try:
-            with Desktop() as client:
-                acquire(client, jobs, raw, ledger, config["batch_size"], checkpoint)
-        except Exception:
-            if raw:
-                save(parquet, annotate(items, raw, through.isoformat(), ledger), ledger)
-            raise
-    frame = annotate(items, raw, through.isoformat(), ledger)
-    save(parquet, frame, ledger)
-    sheets, series, count = workbook(excel, items, frame)
-    print(f"Excel includes {count} values across {series} variables and {sheets} categories.")
-    print("Reference periods without verified releases and the request history remain in Parquet.")
-    print(parquet, excel, sep="\n")
+        with Desktop() as client:
+            acquire(client, jobs, raw, ledger, config["batch_size"], checkpoint)
+
+    # The requested interval limits the visible outputs, never the cache.
+    through = max([end] + [p["end"] for p in ledger if p["status"] in ("Empty", "Saved")])
+    frame = annotate(items, raw, through, ledger)
+    if jobs or not cache.exists():
+        save(cache, frame, ledger)
+    panel = make_panel(items, frame, start, end)
+    export(folder, items, panel)
 
 
 if __name__ == "__main__":
