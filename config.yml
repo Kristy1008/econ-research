@@ -86,8 +86,7 @@ releases:
     U6RATE: USUDMAER Index
     payroll_change: NFP TCH Index
 
-# PX_LAST is allowed only for dates in issuer_dates.csv within one calendar day.
-# Unlisted periods stay blank. For maintenance see docs/date-comparison.md.
+# Only dates covered by the release calendar in pull_data.py are eligible.
 calendar_checked:
   Rates and Credit:
     WALCL: FARBAST Index

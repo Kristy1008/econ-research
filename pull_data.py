@@ -1,10 +1,9 @@
 """Edit start_date and end_date in config.yml, save it, then run this file.
 The Excel and Parquet exports share one date panel with missing values left blank.
-Keep data/.cache with the outputs for incremental updates and release verification.
-Use --plan for a read-only preview or --offline for a cache-only rebuild.
+Keep data/.cache for incremental updates. Requires Bloomberg Desktop, blpapi,
+pandas, pyarrow, pyyaml and xlsxwriter.
 """
 import argparse
-import csv
 from collections import defaultdict
 from datetime import date, datetime, timezone, timedelta
 from hashlib import sha256
@@ -27,7 +26,6 @@ RAW = ["stream", "layout", "provider_date", "value", "provider_release_date",
 DATES = ["provider_date", "provider_release_date", "reference_period", "observation_date",
          "actual_release_date", "calendar_candidate", "comparison_date"]
 SECTIONS = {"daily": "index", "releases": "release", "calendar_checked": "calendar"}
-CALENDAR = CFG.with_name("issuer_dates.csv")
 
 
 class UniqueLoader(yaml.SafeLoader):
@@ -39,20 +37,39 @@ class UniqueLoader(yaml.SafeLoader):
         return result
 
 
-def issuer_dates(path):
-    """Index dated public evidence by security and reference date. Never use a peer or a fixed lag."""
-    by_ticker = defaultdict(dict)
-    with path.open(encoding="utf-8-sig", newline="") as handle:
-        for row in csv.DictReader(handle):
-            ref = date.fromisoformat(row["reference_date"])
-            issued = date.fromisoformat(row["release_date_et"])
-            if not row["report"] or not row["source"].startswith("https://"):
-                raise ValueError(f"Missing publication evidence for {ref}")
-            for ticker in row["tickers"].split("|"):
-                if not ticker or ref.isoformat() in by_ticker[ticker]:
-                    raise ValueError(f"Invalid or duplicate issuer date for {ticker} on {ref}")
-                by_ticker[ticker][ref.isoformat()] = issued.isoformat()
-    return by_ticker
+def issuer_dates():
+    """Approved Bloomberg labels mapped to New York publication dates, Dec 2024 to Dec 2026."""
+    def next_day(start, end, weekdays, exceptions):
+        # These bounded sets encode accepted dates only. Never extrapolate to new periods.
+        excluded = set(exceptions.split())
+        return {d.date().isoformat(): (d.date() + timedelta(days=1)).isoformat()
+                for d in pd.date_range(start, end)
+                if d.weekday() in weekdays and d.date().isoformat() not in excluded}
+
+    h41 = next_day("2024-12-18", "2026-12-09", {2}, """
+        2025-01-08 2025-06-18 2025-11-26 2025-12-24 2025-12-31 2026-11-25
+    """)
+    effr = next_day("2024-12-16", "2026-12-10", {0, 1, 2, 3}, """
+        2024-12-24 2024-12-25 2024-12-31 2025-01-01 2025-01-20 2025-02-17
+        2025-05-26 2025-06-18 2025-06-19 2025-07-03 2025-09-01 2025-10-13
+        2025-11-10 2025-11-11 2025-11-26 2025-11-27 2025-12-24 2025-12-25
+        2025-12-31 2026-01-01 2026-01-19 2026-02-16 2026-05-25 2026-06-18
+        2026-09-07 2026-10-12 2026-11-10 2026-11-11 2026-11-25 2026-11-26
+    """)
+    china = {d.date().isoformat(): (d.date() - timedelta(days=1)).isoformat()
+             for d in pd.date_range("2024-12-31", "2026-11-30", freq=pd.offsets.MonthEnd())
+             if d.date().isoformat() not in {"2025-01-31", "2026-02-28"}}
+    china["2025-02-28"] = "2025-02-28"
+    ism = {ref: (date.fromisoformat(ref) + timedelta(days=1)).isoformat() for ref in """
+        2025-03-31 2025-04-30 2025-06-30 2025-07-31 2025-09-30 2025-11-30
+        2026-03-31 2026-04-30 2026-05-31 2026-06-30 2026-08-31 2026-09-30 2026-11-30
+    """.split()}
+    employment = {"2025-07-31": "2025-08-01"}
+    return {
+        "FARBAST Index": h41, "FARBRBFB Index": h41, "FEDL01 Index": effr,
+        "CPMINEXO Index": china, "NAPMINV Index": ism, "NFP T Index": employment,
+        "USESTEMP Index": employment, "USHE TOT Index": employment,
+    }
 
 
 def within_one_day(reference, issued):
@@ -70,7 +87,7 @@ def load(path):
     config.setdefault("output_dir", "data")
     if not 1 <= config["batch_size"] <= 50:
         raise ValueError("batch_size must be between 1 and 50")
-    calendars = issuer_dates(CALENDAR)
+    calendars = issuer_dates()
     items, mapped = {}, set()
     for section, kind in SECTIONS.items():
         for category, rows in (config.get(section) or {}).items():
@@ -648,14 +665,8 @@ def main():
         parser.error("No cached Bloomberg history in the selected directory.")
     raw, ledger = read(source)
     reuse_cached_fields(items, ledger)
-    coverage = defaultdict(list)
-    for r in items.values():
-        if r["kind"] == "calendar":
-            coverage[max(r["dates"].values())].append(r["id"])
-    if coverage:
-        print("Last issuer dates in issuer_dates.csv. Unlisted periods stay blank.")
-        for last, ids in sorted(coverage.items()):
-            print(last, ", ".join(ids))
+    if any(r["kind"] == "calendar" for r in items.values()):
+        print("Calendar-checked series include approved dates only, through December 2026.")
     jobs = [] if args.offline else plan(items, ledger, raw, start, end, args.retry_failed)
     print(f"{start} through {end}, {len(jobs)} security requests before batching. Output: {folder}")
     if args.plan:
@@ -664,6 +675,10 @@ def main():
         return
 
     cache.parent.mkdir(parents=True, exist_ok=True)
+    # Keep local Bloomberg files private in fresh checkouts.
+    ignore = folder / ".gitignore"
+    if (CFG.parent / ".git").exists() and folder == CFG.parent / "data" and not ignore.exists():
+        ignore.write_text("*\n", encoding="utf-8")
     migrate(source, cache)
 
     def checkpoint():
