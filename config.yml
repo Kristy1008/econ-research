@@ -86,16 +86,16 @@ releases:
     U6RATE: USUDMAER Index
     payroll_change: NFP TCH Index
 
-# Only dates covered by the release calendar in pull_data.py are eligible.
+# Require the ticker's own Bloomberg ECO_RELEASE_DT_LIST within one calendar day.
+# Weekly levels need a next-day release. Monthly levels also need a matching report.
 calendar_checked:
   Rates and Credit:
-    WALCL: FARBAST Index
-    WRESBAL: FARBRBFB Index
-    DFF: FEDL01 Index
+    WALCL: {ticker: FARBAST Index, week_ending: Wed}
+    WRESBAL: {ticker: FARBRBFB Index, week_ending: Wed}
   Business Surveys:
-    new_export_orders_chinese_pmi: CPMINEXO Index
-    ism_inventories: NAPMINV Index
+    new_export_orders_chinese_pmi: {ticker: CPMINEXO Index, report: china_headline_pmi}
+    ism_inventories: {ticker: NAPMINV Index, report: ism_manufacturing_pmi}
   Labor:
-    PAYEMS: NFP T Index
-    TEMPHELPS: USESTEMP Index
-    AHETPI: USHE TOT Index
+    PAYEMS: {ticker: NFP T Index, report: payroll_change}
+    TEMPHELPS: {ticker: USESTEMP Index, report: payroll_change}
+    AHETPI: {ticker: USHE TOT Index, report: payroll_change}

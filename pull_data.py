@@ -37,39 +37,53 @@ class UniqueLoader(yaml.SafeLoader):
         return result
 
 
-def issuer_dates():
-    """Approved Bloomberg labels mapped to New York publication dates, Dec 2024 to Dec 2026."""
-    def next_day(start, end, weekdays, exceptions):
-        # These bounded sets encode accepted dates only. Never extrapolate to new periods.
-        excluded = set(exceptions.split())
-        return {d.date().isoformat(): (d.date() + timedelta(days=1)).isoformat()
-                for d in pd.date_range(start, end)
-                if d.weekday() in weekdays and d.date().isoformat() not in excluded}
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+LIST_FIELD = "ECO_RELEASE_DT_LIST"
 
-    h41 = next_day("2024-12-18", "2026-12-09", {2}, """
-        2025-01-08 2025-06-18 2025-11-26 2025-12-24 2025-12-31 2026-11-25
-    """)
-    effr = next_day("2024-12-16", "2026-12-10", {0, 1, 2, 3}, """
-        2024-12-24 2024-12-25 2024-12-31 2025-01-01 2025-01-20 2025-02-17
-        2025-05-26 2025-06-18 2025-06-19 2025-07-03 2025-09-01 2025-10-13
-        2025-11-10 2025-11-11 2025-11-26 2025-11-27 2025-12-24 2025-12-25
-        2025-12-31 2026-01-01 2026-01-19 2026-02-16 2026-05-25 2026-06-18
-        2026-09-07 2026-10-12 2026-11-10 2026-11-11 2026-11-25 2026-11-26
-    """)
-    china = {d.date().isoformat(): (d.date() - timedelta(days=1)).isoformat()
-             for d in pd.date_range("2024-12-31", "2026-11-30", freq=pd.offsets.MonthEnd())
-             if d.date().isoformat() not in {"2025-01-31", "2026-02-28"}}
-    china["2025-02-28"] = "2025-02-28"
-    ism = {ref: (date.fromisoformat(ref) + timedelta(days=1)).isoformat() for ref in """
-        2025-03-31 2025-04-30 2025-06-30 2025-07-31 2025-09-30 2025-11-30
-        2026-03-31 2026-04-30 2026-05-31 2026-06-30 2026-08-31 2026-09-30 2026-11-30
-    """.split()}
-    employment = {"2025-07-31": "2025-08-01"}
-    return {
-        "FARBAST Index": h41, "FARBRBFB Index": h41, "FEDL01 Index": effr,
-        "CPMINEXO Index": china, "NAPMINV Index": ism, "NFP T Index": employment,
-        "USESTEMP Index": employment, "USHE TOT Index": employment,
-    }
+
+def calendar_matches(r, dates):
+    """Accept only a unique Bloomberg issue within one day of a valid period end."""
+    candidates = defaultdict(set)
+    for issued in dates:
+        issue = date.fromisoformat(issued)
+        if "week_ending" in r:
+            # H.4.1 cannot be published before the reference day is complete.
+            ref = issue - timedelta(days=1)
+            if WEEKDAYS[ref.weekday()] == r["week_ending"]:
+                candidates[ref.isoformat()].add(issued)
+        else:
+            for delta in (-1, 0, 1):
+                ref = issue + timedelta(days=delta)
+                if (ref + timedelta(days=1)).day == 1:
+                    candidates[ref.isoformat()].add(issued)
+    return {ref: next(iter(ds)) for ref, ds in candidates.items() if len(ds) == 1}
+
+
+def release_lists(items, ledger, start, end, client=None):
+    """Refresh historical Bloomberg calendars. Offline mode uses only saved vendor lists."""
+    levels = [r for r in items.values() if r["kind"] == "calendar"]
+    if not levels:
+        return
+    saved = {p["stream"]: p for p in ledger if p["layout"] == LIST_FIELD}
+    if client is not None:
+        live = client.release_dates([r["ticker"] for r in levels], start, end)
+        print(f"Refreshed Bloomberg {LIST_FIELD} for {len(levels)} securities.")
+    for r in levels:
+        key = stream_id(r)
+        entry = saved.get(key)
+        dates = set(entry["dates"]) if entry else set()
+        if client is not None:
+            # A corrected or removed calendar entry must supersede the old date.
+            current = live.get(r["ticker"], set())
+            dates = {d for d in dates if d < start or d > end} | current
+            if entry is None:
+                entry = dict(stream=key, layout=LIST_FIELD, ticker=r["ticker"], id=r["id"])
+                ledger.append(entry)
+            entry.update(dates=sorted(dates), status="Calendar", start=start, end=end,
+                         collected_utc=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        r["dates"] = calendar_matches(r, dates)
+        if not any(start <= d <= end for d in r["dates"].values()):
+            print(f"{r['id']}: no eligible Bloomberg release dates in this window.")
 
 
 def within_one_day(reference, issued):
@@ -87,7 +101,6 @@ def load(path):
     config.setdefault("output_dir", "data")
     if not 1 <= config["batch_size"] <= 50:
         raise ValueError("batch_size must be between 1 and 50")
-    calendars = issuer_dates()
     items, mapped = {}, set()
     for section, kind in SECTIONS.items():
         for category, rows in (config.get(section) or {}).items():
@@ -99,7 +112,7 @@ def load(path):
                     raise ValueError(f"Invalid, repeated or reserved column ID {key!r}")
                 options = {"ticker": spec} if isinstance(spec, str) else spec
                 allowed = {"index": {"field", "overrides"}, "release": {"frequency", "overrides"},
-                           "calendar": set()}[kind]
+                           "calendar": {"report", "week_ending"}}[kind]
                 if not isinstance(options, dict) or set(options) - allowed - {"ticker"}:
                     raise ValueError(f"Check settings for {key}")
                 ticker = options.get("ticker")
@@ -114,11 +127,15 @@ def load(path):
                     if r.setdefault("frequency", "M") not in ("W", "M", "Q"):
                         raise ValueError(f"Invalid frequency for {key}")
                 elif kind == "calendar":
-                    if ticker not in calendars:
-                        raise ValueError(f"No issuer calendar for {ticker}")
-                    r["dates"] = calendars[ticker]
-                elif ticker in calendars:
-                    raise ValueError(f"{ticker} requires calendar_checked")
+                    if ("report" in r) == ("week_ending" in r):
+                        raise ValueError(f"Specify one report or week_ending for {key}")
+                    if "week_ending" in r and r["week_ending"] not in WEEKDAYS:
+                        raise ValueError(f"Invalid week_ending for {key}")
+                    if "report" in r:
+                        report = items.get(r["report"], {})
+                        if report.get("kind") != "release" or report["frequency"] != "M":
+                            raise ValueError(f"{key} needs a configured monthly release as its report")
+                    r["dates"] = {}
                 code = stream_id(r)
                 if code in mapped:
                     raise ValueError(f"Duplicate Bloomberg stream for {key}")
@@ -205,8 +222,6 @@ def normalize(r, layout, rows, start, end):
         val = number(row.get(field))
         if val is None:
             continue  # No actual means no release, including calendar-only future rows.
-        if r["kind"] == "calendar" and not within_one_day(dt, r["dates"].get(dt)):
-            continue
         point = dict(stream=stream_id(r), layout=layout, provider_date=dt, value=val,
                      provider_release_date=day(row.get("ECO_RELEASE_DT")),
                      survey_median=number(row.get("BN_SURVEY_MEDIAN")),
@@ -232,6 +247,57 @@ class Desktop:
     def __exit__(self, *args):
         self.session.stop()
 
+    def responses(self, req):
+        self.session.sendRequest(req)
+        until = time.monotonic() + 120
+        while time.monotonic() < until:
+            event = self.session.nextEvent(1000)
+            if event.eventType() not in (self.b.Event.RESPONSE, self.b.Event.PARTIAL_RESPONSE):
+                continue
+            for msg in event:
+                response = msg.toPy()
+                if response.get("responseError"):
+                    raise RuntimeError("Bloomberg request failed. Check Desktop access and overrides.")
+                yield response
+            if event.eventType() == self.b.Event.RESPONSE:
+                return
+        raise TimeoutError("Bloomberg did not complete the request.")
+
+    @staticmethod
+    def apply_overrides(req, overrides):
+        for k, v in overrides.items():
+            ov = req.getElement("overrides").appendElement()
+            ov.setElement("fieldId", k)
+            ov.setElement("value", str(v))
+
+    def release_dates(self, tickers, start, end):
+        """Request dated lists in New York time, excluding scheduled dates after the cutoff."""
+        dates = defaultdict(set)
+        left, stop = date.fromisoformat(start), date.fromisoformat(end)
+        while left <= stop:
+            right = min(stop, left + timedelta(days=730))
+            req = self.service.createRequest("ReferenceDataRequest")
+            for t in tickers:
+                req.append("securities", t)
+            req.append("fields", LIST_FIELD)
+            self.apply_overrides(req, {"START_DT": left.strftime("%Y%m%d"),
+                                       "END_DT": right.strftime("%Y%m%d"), "TIME_ZONE_OVERRIDE": "7"})
+            for response in self.responses(req):
+                for security in response.get("securityData", []):
+                    ticker = security.get("security")
+                    if ticker not in tickers or security.get("securityError") or security.get("fieldExceptions"):
+                        print(f"{ticker}: Bloomberg release list unavailable, skipping.")
+                        continue
+                    for row in security.get("fieldData", {}).get(LIST_FIELD, []):
+                        # The bulk field labels historical and future entries identically.
+                        if len(row) != 1:
+                            continue
+                        issued = day(next(iter(row.values())))
+                        if issued and left.isoformat() <= issued <= right.isoformat():
+                            dates[ticker].add(issued)
+            left = right + timedelta(days=1)
+        return dates
+
     def fetch(self, tickers, fields, overrides, start, end):
         req = self.service.createRequest("HistoricalDataRequest")
         for t in tickers:
@@ -242,39 +308,25 @@ class Desktop:
         req.set("endDate", end.replace("-", ""))
         req.set("periodicitySelection", "DAILY")
         req.set("nonTradingDayFillOption", "ACTIVE_DAYS_ONLY")
-        for k, v in overrides.items():
-            ov = req.getElement("overrides").appendElement()
-            ov.setElement("fieldId", k)
-            ov.setElement("value", str(v))
-        self.session.sendRequest(req)
+        self.apply_overrides(req, overrides)
         data, errors = defaultdict(list), {}
-        until = time.monotonic() + 120
-        while time.monotonic() < until:
-            event = self.session.nextEvent(1000)
-            if event.eventType() not in (self.b.Event.RESPONSE, self.b.Event.PARTIAL_RESPONSE):
-                continue
-            for msg in event:
-                response = msg.toPy()
-                if response.get("responseError"):
-                    raise RuntimeError("Historical request failed. Check Bloomberg Desktop.")
-                q = response.get("securityData", {})
-                ticker = q.get("security")
-                if ticker not in tickers:
-                    # Bloomberg may normalize multiple spaces in a security name.
-                    i = q.get("sequenceNumber", -1)
-                    if not 0 <= i < len(tickers):
-                        raise RuntimeError("Unexpected Bloomberg security identifier")
-                    ticker = tickers[i]
-                if q.get("securityError"):
-                    errors[ticker] = q["securityError"].get("category", "Security error")
-                elif q.get("fieldExceptions"):
-                    errors[ticker] = "Unavailable fields " + ", ".join(
-                        z["fieldId"] for z in q["fieldExceptions"])
-                elif "fieldData" in q:
-                    data[ticker].extend(q["fieldData"])
-            if event.eventType() == self.b.Event.RESPONSE:
-                return data, errors
-        raise TimeoutError("Bloomberg did not complete the response. Earlier batches were saved.")
+        for response in self.responses(req):
+            q = response.get("securityData", {})
+            ticker = q.get("security")
+            if ticker not in tickers:
+                # Bloomberg may normalize multiple spaces in a security name.
+                i = q.get("sequenceNumber", -1)
+                if not 0 <= i < len(tickers):
+                    raise RuntimeError("Unexpected Bloomberg security identifier")
+                ticker = tickers[i]
+            if q.get("securityError"):
+                errors[ticker] = q["securityError"].get("category", "Security error")
+            elif q.get("fieldExceptions"):
+                errors[ticker] = "Unavailable fields " + ", ".join(
+                    z["fieldId"] for z in q["fieldExceptions"])
+            elif "fieldData" in q:
+                data[ticker].extend(q["fieldData"])
+        return data, errors
 
 
 def read(path):
@@ -435,7 +487,8 @@ def annotate(items, raw, end, ledger=()):
     rows = defaultdict(list)
     for p in raw:
         rows[p["stream"]].append(p)
-    output = []
+    output, reports = [], {}
+    # Configuration loading visits direct releases before their dependent levels.
     for k, r in items.items():
         kind = r["kind"]
         observations = rows.pop(stream_id(r), [])
@@ -471,12 +524,11 @@ def annotate(items, raw, end, ledger=()):
             if kind == "calendar":
                 issued = r["dates"].get(dt)
                 q["calendar_candidate"] = issued
-                if within_one_day(dt, issued) and issued <= end:
-                    status = ("NY Fed publication calendar" if r["ticker"] == "FEDL01 Index"
-                              else "Issuer date within one day")
-                    q.update(actual_release_date=issued, date_status=status)
+                agrees = "report" not in r or reports.get((r["report"], dt)) == issued
+                if within_one_day(dt, issued) and issued <= end and agrees:
+                    q.update(actual_release_date=issued, date_status="Bloomberg release list matched")
                 else:
-                    q.update(record_type="withheld", date_status="Missing, distant or future issuer date")
+                    q.update(record_type="withheld", date_status="Missing or inconsistent release date")
                 continue
             d = p["provider_release_date"]
             if not d:
@@ -493,6 +545,7 @@ def annotate(items, raw, end, ledger=()):
                 z = checks[d][0]
                 q.update(check_value=z["value"], check_median=z["survey_median"])
                 if same(p["value"], z["value"]):
+                    reports[k, dt] = d
                     q.update(actual_release_date=d, date_status="Bloomberg cross-checked")
                 else:
                     q["date_status"] = "Actual mismatch"
@@ -526,7 +579,7 @@ def make_panel(items, frame, start, end):
     if duplicate.any():
         ids = ", ".join(points.loc[duplicate, "id"].unique())
         raise ValueError(f"Multiple values for the same variable and date for {ids}. Check the cache.")
-    print(f"Dated releases: {len(parts[0])} values. Dated observations: {len(parts[1])} values.")
+    print(f"Dated releases: {len(parts[0])} values. Daily observations: {len(parts[1])} values.")
     result = points.pivot(index="Date", columns="id", values="value")
     result = result.reindex(columns=columns).astype("float64").sort_index()
     result = result.dropna(axis=1, how="all")
@@ -665,12 +718,12 @@ def main():
         parser.error("No cached Bloomberg history in the selected directory.")
     raw, ledger = read(source)
     reuse_cached_fields(items, ledger)
-    if any(r["kind"] == "calendar" for r in items.values()):
-        print("Calendar-checked series include approved dates only, through December 2026.")
-    jobs = [] if args.offline else plan(items, ledger, raw, start, end, args.retry_failed)
-    print(f"{start} through {end}, {len(jobs)} security requests before batching. Output: {folder}")
+    has_lists = any(r["kind"] == "calendar" for r in items.values())
     if args.plan:
-        for r, layout, a, b in jobs:
+        if has_lists:
+            print(f"Online runs refresh {LIST_FIELD} first. This preview uses cached dates.")
+        release_lists(items, ledger, start, end)
+        for r, layout, a, b in plan(items, ledger, raw, start, end, args.retry_failed):
             print(r["id"], r["ticker"], layout, *request_spec(r, layout), a, b)
         return
 
@@ -684,14 +737,20 @@ def main():
     def checkpoint():
         save(cache, pd.DataFrame(raw, columns=COLUMNS), ledger)
 
-    if jobs:
+    jobs = []
+    if args.offline:
+        release_lists(items, ledger, start, end)
+    else:
         with Desktop() as client:
+            release_lists(items, ledger, start, end, client)
+            jobs = plan(items, ledger, raw, start, end, args.retry_failed)
+            print(f"{start} through {end}, {len(jobs)} history requests before batching.")
             acquire(client, jobs, raw, ledger, config["batch_size"], checkpoint)
 
     # The requested interval limits the visible outputs, never the cache.
     through = max([end] + [p["end"] for p in ledger if p["status"] in ("Empty", "Saved")])
     frame = annotate(items, raw, through, ledger)
-    if jobs or not cache.exists():
+    if jobs or (has_lists and not args.offline) or not cache.exists():
         save(cache, frame, ledger)
     panel = make_panel(items, frame, start, end)
     export(folder, items, panel)
