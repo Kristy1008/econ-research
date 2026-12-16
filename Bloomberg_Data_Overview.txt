@@ -1,5 +1,34 @@
 BLOOMBERG DATA COVERAGE | US EQUITY STRATEGY
-15 December 2026  |  pull_data.py and config.yml  |  75 series in 10 tabs
+15 December 2026  |  127 indicators for review  |  75 production series
+
+TEAM REVIEW
+
+Open Economic_Indicator_Review.xlsx. On the main sheet, J shows the raw
+history. G identifies the first period with a usable Bloomberg actual.
+F gives the first publication date that passed the value and date checks.
+Click J to see the exact dates, gaps and first matched reference period.
+Calendar only means the two-year sample contains indirect report dates.
+No means the tested fields returned no usable evidence. N/A means a
+discrete economic release does not apply. The earliest date available to
+this Bloomberg account can predate live distribution due to backfilling.
+
+Historical Coverage includes the S&P 500 forward EPS benchmark separately.
+The search covers 1 January 1900 through 14 December 2026. Revision and
+consensus checks cover 15 December 2024 through 14 December 2026 only.
+The public workbook contains dates and availability without sample values.
+
+Run dashboard.py with Bloomberg Desktop signed in to build the 127-series
+review through the fixed cutoff. Open data/Indicator_Explorer.html and
+choose Full history to inspect older observations. A release chart begins
+at the first paired event. Raw charts use observation or reference dates.
+Calendar links appear in the workbook only. Local requests are cached in
+data/.cache/explorer_20261214. Keep the data folder private.
+
+Run pull_data.py separately for the 75 production series. Edit start_date
+and end_date in config.yml to set this export window. This does not change
+the reviewed snapshot. Both scripts require Python 3.10 or later, Bloomberg
+Desktop with blpapi, pandas, pyarrow and PyYAML. Install XlsxWriter for
+the export and openpyxl and Plotly for the dashboard.
 
 JANUARY QUESTION
 
