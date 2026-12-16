@@ -17,6 +17,8 @@ from pull_data import Desktop
 ROOT = Path(__file__).resolve().parent
 BOOK = ROOT / 'Economic_Indicator_Review.xlsx'
 OUTPUT = ROOT / 'data'
+if not BOOK.exists():
+    BOOK = OUTPUT / BOOK.name
 CUTOFF = '20261214'
 CACHE = OUTPUT / '.cache' / ('explorer_' + CUTOFF)
 # These pairs of reference months share official release days, see workbook [6–7].
@@ -24,6 +26,8 @@ JOINT = {'2026-01-23': {'2025-10', '2025-11'}, '2026-04-30': {'2026-02', '2026-0
 
 
 def load_catalog():
+    if not BOOK.is_file():
+        raise FileNotFoundError('Place Economic_Indicator_Review.xlsx beside dashboard.py or in its data folder.')
     wb = load_workbook(BOOK, read_only=True, data_only=True)
     main, coverage, evidence = wb.worksheets
     rows = list(main.values)[1:]
@@ -255,7 +259,7 @@ table{border-collapse:collapse;width:100%;font-size:13px;text-align:right;font-v
 </div>
 <div class="card" style="margin-top:14px;padding:14px 18px"><h3>Reviewed Bloomberg history <span class="muted"> &nbsp; / &nbsp; first and last returned dates</span></h3><div id="dates" class="row spread"></div><div class="muted" id="caution" style="margin-top:8px"></div></div><div class="grid"><div class="card"><h3>How the series move together</h3><div id="relation"></div><div class="muted" id="detail"></div></div>
 <div class="card"><h3>Use in published research</h3><dl id="membership"></dl></div></div>
-<details><summary>Two-year field checks &amp; latest 100 observations</summary>
+<details><summary>Ten-year release checks &amp; latest 100 observations</summary>
 <p id="proof"></p><div class="row spread"><small id="check"></small><button id="csv">Download full history CSV ↓</button></div>
 <div class="scroll"><table><thead><tr><th id="period">Reference</th><th>Release or linked date</th><th>Raw value</th><th>Trend</th><th>Acceleration</th></tr></thead><tbody id="obs"></tbody></table></div></details>
 <details><summary>Reading the charts</summary>
@@ -308,8 +312,8 @@ function choose(a,scroll=true){
  box('Matched releases',h.firstpub?h.firstpub+' – '+h.lastpub:h.kind==='Daily'?'Observation dates only':'Unverified')+
  (h.firstpub?box('First actual · reference',h.firstActual)+box('Prints / gaps',fmt(h.npair)+' / '+fmt(h.gap)):'');
  $('caution').textContent=(a.caution==='—'?'':a.caution+' ')+'History can be backfilled. The start date is not a launch date.';
- $('proof').textContent='Workbook audit, 15 Dec 2024 – 14 Dec 2026. '+a.test;
- $('check').textContent='Two-year checks    /    Revisions · '+a.flags[3]+'    /    Consensus · '+a.flags[4];
+ $('proof').textContent='Release checks, 15 Dec 2016 – 14 Dec 2026. '+a.test;
+ $('check').textContent='Dated updates · '+a.flags[3]+'    |    Survey median forecasts · '+a.flags[4]+'    |    Counts use verified releases as the denominator.';
  $('period').textContent=a.basis==='Daily'?'Observation':'Reference period';
  full=transform(a);
  $('obs').innerHTML=full.slice(-100).reverse().map(p=>'<tr><td>'+p.ref+'</td><td>'+(p.pub||'—')+'</td><td>'+fmt(p.level)+'</td><td>'+fmt(p.trend)+'</td><td>'+fmt(p.acc)+'</td></tr>').join('');
@@ -423,5 +427,6 @@ if __name__ == '__main__':
     data = build_data()
     payload = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(',', ':')).replace('</', '<\\/')
     dest = OUTPUT / 'Indicator_Explorer.html'
-    dest.write_text(HTML.replace('__DATA__', payload).replace('__PLOTLY__', get_plotlyjs()), encoding='utf8')
+    page = HTML.replace('../Economic_Indicator_Review.xlsx', BOOK.name) if BOOK.parent == OUTPUT else HTML
+    dest.write_text(page.replace('__DATA__', payload).replace('__PLOTLY__', get_plotlyjs()), encoding='utf8')
     print(dest.resolve())

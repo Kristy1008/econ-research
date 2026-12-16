@@ -3,20 +3,30 @@ BLOOMBERG DATA COVERAGE | US EQUITY STRATEGY
 
 TEAM REVIEW
 
-Open Economic_Indicator_Review.xlsx. On the main sheet, J shows the raw
-history. G identifies the first period with a usable Bloomberg actual.
-F gives the first publication date that passed the value and date checks.
-Click J to see the exact dates, gaps and first matched reference period.
+Open Economic_Indicator_Review.xlsx. On the main sheet, E confirms that
+Bloomberg returned numerical history. J gives its first and last economic
+periods or observation dates, regardless of release date availability.
+G identifies the first period with a usable Bloomberg initial value.
+F gives the first verified publication date. The earliest initial value
+may lack a date, so F and G can refer to different reports. Click J for
+the exact dates and gaps on the History and Release Dates worksheet.
 Calendar only means the two-year sample contains indirect report dates.
 No means the tested fields returned no usable evidence. N/A means a
 discrete economic release does not apply. The earliest date available to
 this Bloomberg account can predate live distribution due to backfilling.
 
-Historical Coverage includes the S&P 500 forward EPS benchmark separately.
-The search covers 1 January 1900 through 14 December 2026. Revision and
-consensus checks cover 15 December 2024 through 14 December 2026 only.
+The full search runs from 1 January 1900 through 14 December 2026 and
+includes S&P 500 forward EPS separately. Columns H and I count matches
+among verified releases published from 15 December 2016 to 14 December 2026.
+H counts periods with a dated revision or subsequent release stage. A
+later report may repeat the original number. I counts matching Bloomberg
+survey medians. Subtract the median forecast from the initial value to
+measure a surprise. A median is optional when tracking economic activity.
+The survey checks do not establish the exact forecast submission cutoff.
+N/A in H or I means no verified initial release qualified for the ratio.
 The public workbook contains dates and availability without sample values.
 
+Keep the workbook beside dashboard.py or in data/ after downloading it.
 Run dashboard.py with Bloomberg Desktop signed in to build the 127-series
 review through the fixed cutoff. Open data/Indicator_Explorer.html and
 choose Full history to inspect older observations. A release chart begins
