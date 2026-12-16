@@ -4,11 +4,9 @@ BLOOMBERG DATA COVERAGE | US EQUITY STRATEGY
 TEAM REVIEW
 
 Open Economic_Indicator_Review.xlsx. On the main sheet, E confirms that
-Bloomberg returned numerical history. J gives its first and last economic
+Bloomberg returned numerical history. I gives its first and last economic
 periods or observation dates, regardless of release date availability.
-G identifies the first period with a usable Bloomberg initial value.
-F gives the first verified publication date. The earliest initial value
-may lack a date, so F and G can refer to different reports. Click J for
+F gives the earliest verified actual release date. Click I for
 the exact dates and gaps on the History and Release Dates worksheet.
 Calendar only means the two-year sample contains indirect report dates.
 No means the tested fields returned no usable evidence. N/A means a
@@ -16,14 +14,17 @@ discrete economic release does not apply. The earliest date available to
 this Bloomberg account can predate live distribution due to backfilling.
 
 The full search runs from 1 January 1900 through 14 December 2026 and
-includes S&P 500 forward EPS separately. Columns H and I count matches
-among verified releases published from 15 December 2016 to 14 December 2026.
-H counts periods with a dated revision or subsequent release stage. A
-later report may repeat the original number. I counts matching Bloomberg
-survey medians. Subtract the median forecast from the initial value to
+includes S&P 500 forward EPS separately. Column G counts initial values
+among Bloomberg period records dated 15 December 2016 to 14 December 2026.
+It flags records that lack a separately confirmed date. Missing periods
+outside the returned records are excluded. A short series can therefore
+have full coverage of the records available within the window.
+H counts matching survey medians among verified releases. The 10Y Release
+Checks worksheet retains the separate dated revision counts.
+Subtract the median forecast from the initial value to
 measure a surprise. A median is optional when tracking economic activity.
 The survey checks do not establish the exact forecast submission cutoff.
-N/A in H or I means no verified initial release qualified for the ratio.
+N/A in H means no verified initial release qualified for the ratio.
 The public workbook contains dates and availability without sample values.
 
 Keep the workbook beside dashboard.py or in data/ after downloading it.

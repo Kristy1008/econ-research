@@ -50,11 +50,19 @@ def load_catalog():
             category = 'Calendar' if r[5] == 'Calendar only' else 'Unverified'
         hist = dict(field=h[2].split()[0], first=iso(h[3]), last=iso(h[4]), nraw=h[5],
                     kind=basis, firstpub=iso(h[8]), lastpub=iso(h[9]), npair=h[10],
-                    gap=h[11], firstActual=iso(h[13]))
+                    gap=h[11])
+        # Older downloads included an extra reference-period column.
+        if len(r) == 15:
+            initial, survey = r[6:8]
+        elif len(r) == 16:
+            initial, survey = 'See release checks', r[8]
+        else:
+            raise ValueError('Use the original review workbook column layout.')
+        lei, surprise, other, timing, decision, note = r[-6:]
         catalog[key] = dict(id=key, hist=hist, caution=h[14], group=group,
-                            name=r[1], symbol=r[2], freq=r[3], flags=[iso(v) or v for v in r[4:9]],
-                            lei=r[10], sur=r[11], other=r[12], timing=r[13],
-                            decision=r[14], note=(r[15] or '').removeprefix('New • '),
+                            name=r[1], symbol=r[2], freq=r[3], initial=initial, survey=survey,
+                            lei=lei, sur=surprise, other=other, timing=timing,
+                            decision=decision, note=(note or '').removeprefix('New • '),
                             field=e[3], basis=basis, cat=category, origin=e[2],
                             proof=e[23], test=e[22], unit=units.get(key, 'index'),
                             rate=key in rates)
@@ -310,10 +318,10 @@ function choose(a,scroll=true){
  const box=(tag,value)=>'<div><span class="caps">'+tag+'</span><br><b>'+esc(value)+'</b></div>';
  $('dates').innerHTML=box(h.field+' · '+(h.kind==='Daily'?'observations':'reference dates'),h.first+' – '+h.last)+box('Raw records',fmt(h.nraw))+
  box('Matched releases',h.firstpub?h.firstpub+' – '+h.lastpub:h.kind==='Daily'?'Observation dates only':'Unverified')+
- (h.firstpub?box('First actual · reference',h.firstActual)+box('Prints / gaps',fmt(h.npair)+' / '+fmt(h.gap)):'');
+ (h.firstpub?box('Initial values · 10Y',a.initial)+box('Prints / gaps',fmt(h.npair)+' / '+fmt(h.gap)):'');
  $('caution').textContent=(a.caution==='—'?'':a.caution+' ')+'History can be backfilled. The start date is not a launch date.';
  $('proof').textContent='Release checks, 15 Dec 2016 – 14 Dec 2026. '+a.test;
- $('check').textContent='Dated updates · '+a.flags[3]+'    |    Survey median forecasts · '+a.flags[4]+'    |    Counts use verified releases as the denominator.';
+ $('check').textContent='Initial values per Bloomberg record · '+a.initial+'    |    Survey medians per verified release · '+a.survey;
  $('period').textContent=a.basis==='Daily'?'Observation':'Reference period';
  full=transform(a);
  $('obs').innerHTML=full.slice(-100).reverse().map(p=>'<tr><td>'+p.ref+'</td><td>'+(p.pub||'—')+'</td><td>'+fmt(p.level)+'</td><td>'+fmt(p.trend)+'</td><td>'+fmt(p.acc)+'</td></tr>').join('');
