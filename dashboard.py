@@ -8,6 +8,10 @@ import os
 from pathlib import Path
 from urllib.parse import quote
 
+if __name__ == '__main__':
+    from main import ensure_packages
+    ensure_packages(offline=True)
+
 from openpyxl import load_workbook
 import pandas as pd
 from plotly.offline import get_plotlyjs
@@ -15,6 +19,7 @@ from plotly.offline import get_plotlyjs
 from pull_data import CFG, Desktop, bounds, load
 
 ROOT = Path(__file__).resolve().parent
+ASSETS = ROOT / 'dashboard_assets'
 BOOK = ROOT / 'Economic_Indicator_Review.xlsx'
 # Confirmed joint releases in workbook sources [6] and [7].
 JOINT = {'2026-01-23': {'2025-10', '2025-11'}, '2026-04-30': {'2026-02', '2026-03'}}
@@ -66,7 +71,7 @@ def load_catalog():
     ranges = {(r[0], r[1]): r for r in list(coverage.values)[3:]}
     catalog = {}
     group = ''
-    for cells in main.iter_rows(min_row=2, max_col=19):
+    for cells in main.iter_rows(min_row=2, max_col=20):
         r = [cell.value for cell in cells]
         if not r[1] or r[2] in (None, "—"):
             continue
@@ -94,7 +99,7 @@ def load_catalog():
             freq=r[3], initial=r[6], survey=r[7], lei=r[9], ecs=r[10], role=r[10].split(' • ')[0],
             sur=r[11], other=r[12], industry=r[13], kind=kind,
             industryNote=info[1] if len(info) > 1 else 'See workbook.',
-            timing=r[14], decision=r[15], wsl=r[16], what=r[17], why=r[18], added7=r[2] in additions,
+            publisher=r[19], timing=r[14], decision=r[15], wsl=r[16], what=r[17], why=r[18], added7=r[2] in additions,
             field=e[3], basis=basis, cat=category, origin='Existing' if e[2] == 'Existing' else 'New',
             proof=e[23], test=e[22], hist=hist, caution=h[14], unit=UNITS.get(key, 'index'),
             rate=key in RATES)
@@ -271,13 +276,28 @@ def forward_outcomes(values, end):
     return [[iso(dt), row.dropna().to_dict()] for dt, row in targets.dropna(how='all').iterrows()]
 
 
-def build(folder, end, offline=False, refresh=False):
+def load_inputs(folder, end, offline, refresh):
     catalog = load_catalog()
     queries = dict({k: a for k, a in catalog.items() if a['origin'] != 'External'},
                    SPXprice=dict(symbol='SPX Index', name='S&P 500 price', field='PX_LAST'),
                    SPXeps=dict(symbol='SPX Index', name='Forward EPS', field='BEST_EPS • 1BF'),
                    SPXtrail=dict(symbol='SPX Index', name='Trailing EPS', field='TRAIL_12M_EPS'))
     values, missing = history(queries, folder, end, offline, refresh)
+    return catalog, values, missing
+
+
+def prepare(folder, end, offline=False, refresh=False):
+    print('Preparing full indicator histories, S&P 500 price and EPS benchmarks ...', flush=True)
+    _, values, missing = load_inputs(folder, end, offline, refresh)
+    if not values:
+        raise RuntimeError('No chart data available. Check Bloomberg Desktop and permissions.')
+    marker = folder / '.cache' / 'explorer' / 'as_of.txt'
+    marker.write_text(end, encoding='utf8')
+    print(f'Cached {len(values)} chart inputs through {end}. Unavailable: {len(missing)}.')
+
+
+def build(folder, end, offline=True, refresh=False):
+    catalog, values, missing = load_inputs(folder, end, offline, refresh)
     for key, item in catalog.items():
         if item['origin'] == 'External':
             public = [row for row in item['values'] if row[0] <= end]
@@ -290,28 +310,123 @@ def build(folder, end, offline=False, refresh=False):
     spx = values.get('SPXprice', [])
     estimates = {day: v for day, _, v in eps if v > 0}
     pe = [[day, None, price / estimates[day]] for day, _, price in spx if day in estimates]
-    data = dict(items=items, missing=missing, spx=spx, spx3=growth(spx, 3), pe=pe,
+    data = dict(items=items, missing=missing, pe=pe,
                 outcomes=forward_outcomes(values, end), eps=eps, eps3=growth(eps, 3),
                 forward=growth(eps, 12), trail=growth(values.get('SPXtrail'), 12))
-    page = (ROOT / 'explorer.html.in').read_text(encoding='utf8')
-    page = page.replace('__RESEARCH_JS__', (ROOT / 'forward.js').read_text(encoding='utf8'))
-    for months in (240, 120, 60, 24, 12, 6):
-        start = pd.Timestamp(end) - pd.DateOffset(months=months) + pd.Timedelta(days=1)
-        page = page.replace(f'__START{months}__', iso(start))
+    return write_pages(folder, end, data)
+
+# Editorial shortlist. XLSX results apply only to the exact feature and target.
+# Current paired outcomes are calculated from the local pull in both pages.
+IDEAS = [
+    ('commercial_paper_spread', 'eps', 'Latest',
+     'Short-term funding costs',
+     'A widening spread can make working capital more expensive. Watch for weaker earnings estimates as borrowing costs rise. A brief liquidity squeeze can also unwind before profits change.'),
+    ('pce_yoy', 'pe', '3M accel.',
+     'Inflation momentum',
+     'Compare the latest three published year-over-year inflation rates with the previous three. Faster inflation can raise discount rates and compress multiples. Check whether a few inflation shocks dominate.'),
+    ('EMPIRE', 'gdp', 'Latest',
+     'Factory conditions in New York',
+     'This survey can flag changes in orders and production early. Services and other regions can diverge. Check how much forecast accuracy changes when 2020 and 2021 are removed.'),
+    ('world_sales_ntm', 'eps', 'Growth',
+     'Global sales expectations',
+     'Growth over 21 observations captures changes in the global revenue outlook. Currency moves, the rolling forecast horizon and US constituents can all contribute.'),
+    ('ism_manufacturing_pmi', 'eps', '3M change',
+     'Factory momentum',
+     'The three-month change measures whether manufacturing conditions are improving. A recovery in orders may support revenue before companies report, while margins can still weaken.'),
+    ('Bloomberg', 'eps', 'Latest',
+     'US economic surprises',
+     'A positive surprise means data beat expectations. A weak economy can still beat a low forecast. Compare this series with the level of activity before drawing an earnings conclusion.'),
+    ('UNRATE', 'eps', 'Latest',
+     'A check on simple correlation',
+     'A high unemployment rate can coincide with depressed earnings estimates before a rebound. Compare the rank correlation with incremental forecast accuracy to assess this base effect.'),
+    ('HY', 'pe', '5D mean',
+     'High-yield credit spreads',
+     'A wide option-adjusted spread may coincide with equity multiple compression. A subsequent rebound can produce a positive association even while credit remains stressed.'),
+    ('ISMPrices', 'pe', 'Latest',
+     'Breadth of input cost pressures',
+     'This survey measures how many manufacturers report rising prices. Broader cost pressure can coincide with higher expected rates. The index does not measure the size of each price rise.'),
+    ('fed_fund_futures', 'pe', '21D accel.',
+     'Policy expectations',
+     'The front-month futures price moves inversely to expected rates. Contract rolls and month-to-date policy realizations can affect changes in price momentum.'),
+    ('CFNAI', 'gdp', '3M accel.',
+     'Changes in national activity momentum',
+     'This index combines many activity series. Acceleration compares two successive shifts in three-month averages. A rebound from an unusually low base can reverse quickly.'),
+    ('ISMPrices', 'gdp', '3M trend',
+     'Demand or supply pressure',
+     'Compare adjacent three-month averages. Strong demand can push prices and output up together. Supply constraints can produce the opposite pattern.'),
+    ('core_pce_yoy', 'lei', '6M mean',
+     'Inflation persistence',
+     'Six months of core PCE inflation smooths monthly noise. Persistent pressure may precede weaker leading indicators through restrictive policy. The LEI is a secondary business-cycle benchmark.')
+]
+
+
+def research_notes(catalog, end):
+    # Keep the workbook assessment separate from the updated descriptive statistics.
+    frozen = {}
+    if end >= '2026-12-16':
+        book = load_workbook(BOOK, read_only=True, data_only=True)
+        if '20Y Tests' in book.sheetnames:
+            for row in book['20Y Tests'].iter_rows(min_row=5, values_only=True):
+                name, _, target, feature = row[:4]
+                frozen[name, target, feature] = dict(q=row[12], gain=row[13], sensitivity=row[14])
+        book.close()
+    ideas = []
+    for key, target, feature, title, note in IDEAS:
+        if key not in catalog:
+            continue
+        n, _, kind = feature.partition(' ')
+        mode = {'Latest': 'level', 'Growth': 'growth'}.get(n, 'acc' if kind == 'accel.' else kind)
+        size = int(n[:-1]) if kind else None
+        label = {'eps': 'EPS', 'pe': 'P/E', 'gdp': 'GDP', 'lei': 'LEI'}[target]
+        ideas.append(dict(id=key, target=target, feature=feature, mode=mode, size=size,
+                          title=title, note=note, audit=frozen.get((catalog[key]['name'], label, feature))))
+    return ideas
+
+
+def write_pages(folder, end, data):
+    catalog = {a['id']: a for a in data['items']}
+    ideas = research_notes(catalog, end)
+    keys = {idea['id'] for idea in ideas}
+    plotly = get_plotlyjs()
     try:
         book_url = quote(Path(os.path.relpath(BOOK, folder)).as_posix())
-    except ValueError:  # Output is on a different Windows drive.
+    except ValueError:
         book_url = BOOK.as_uri()
-    page = page.replace('__END__', end).replace('__BOOK__', book_url)
-    payload = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(',', ':')).replace('</', '<\\/')
-    dest = folder / 'Indicator_Explorer.html'
-    tmp = dest.with_suffix('.partial')
-    tmp.write_text(page.replace('__PLOTLY__', get_plotlyjs()).replace('__DATA__', payload), encoding='utf8')
-    tmp.replace(dest)
-    print(f'Built {len(items)} indicators at {dest}')
-    return dest
+
+    def asset(name):
+        return (ASSETS / name).read_text(encoding='utf8')
+
+    def write(template, filename, contents):
+        page = asset(template).replace('__COMMON_JS__', asset('analysis.js'))
+        if '__RESEARCH_JS__' in page:
+            page = page.replace('__RESEARCH_JS__', asset('forward.js'))
+        for months in (240, 120, 60, 24, 12, 6):
+            start = pd.Timestamp(end) - pd.DateOffset(months=months) + pd.Timedelta(days=1)
+            page = page.replace(f'__START{months}__', iso(start))
+        page = page.replace('__END__', end).replace('__BOOK__', book_url)
+        payload = json.dumps(dict(contents, ideas=ideas), ensure_ascii=False,
+                             allow_nan=False, separators=(',', ':')).replace('</', '<\\/')
+        dest = folder / filename
+        tmp = dest.with_suffix('.partial')
+        tmp.write_text(page.replace('__PLOTLY__', plotly).replace('__DATA__', payload), encoding='utf8')
+        tmp.replace(dest)
+        print(f'Built {dest}')
+        return dest
+
+    write('explorer.html.in', 'Indicator_Explorer.html', data)
+    overview = dict(items=[catalog[k] for k in sorted(keys)], outcomes=data['outcomes'],
+                    missing=data['missing'], count=len(catalog))
+    return write('summary.html.in', 'Summary.html', overview)
 
 
 if __name__ == '__main__':
     config, _ = load(CFG)
-    build(ROOT / config['output_dir'], bounds(config)[1])
+    folder = ROOT / config['output_dir']
+    marker = folder / '.cache' / 'explorer' / 'as_of.txt'
+    if not marker.exists():
+        raise SystemExit('Run pull_data.py first to prepare the full chart history.')
+    end = marker.read_text(encoding='utf8').strip()
+    if config.get('end_date') not in (None, 'auto') and bounds(config)[1] != end:
+        raise SystemExit('The end date changed. Run pull_data.py before building the dashboard.')
+    print(f'Using local chart history through {end}.')
+    build(folder, end)

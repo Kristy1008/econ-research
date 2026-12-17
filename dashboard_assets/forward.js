@@ -1,47 +1,3 @@
-// The top plot is retrospective. Only this panel pairs an as-of observation with a future outcome.
-const isNum=Number.isFinite;
-const names={spx:'S&P 500 price return',gdp:'Advance real GDP',eps:'Forward EPS change',pe:'Forward P/E change',lei:'First-print LEI growth'};
-const fixed=name=>name==='lei'||name==='gdp';
-const avg=x=>x.length?x.reduce((s,y)=>s+y,0)/x.length:null;
-const pct=x=>isNum(x)?x.toFixed(2)+'%':'—';
-const show=x=>isNum(x)?x.toFixed(2):'—';
-const percentile=(arr,q)=>{
- if(!arr.length)return null;
- const a=[...arr].sort((x,y)=>x-y),p=q*(a.length-1),k=Math.floor(p);
- return a[k]+(p-k)*(a[Math.ceil(p)]-a[k]);
-};
-function ranks(x){
- const order=x.map((v,i)=>i).sort((i,j)=>x[i]-x[j]),r=[];
- for(let i=0,j;i<x.length;i=j){
-  j=i+1;while(j<x.length&&x[order[i]]===x[order[j]])j++;
-  for(let m=i;m<j;m++)r[order[m]]=(i+j+1)/2;
- }
- return r;
-}
-function corr(rows,rank=true,key='x'){
- if(rows.length<12)return null;
- const get=k=>rank?ranks(rows.map(d=>d[k])):rows.map(d=>d[k]);
- const a=get(key),b=get('y'),u=avg(a),v=avg(b);
- let xy=0,xx=0,yy=0;
- for(let i=0;i<rows.length;i++){
-  xy+=(a[i]-u)*(b[i]-v);xx+=(a[i]-u)**2;yy+=(b[i]-v)**2;
- }
- return xx&&yy?xy/Math.sqrt(xx*yy):null;
-}
-// Remove rounding noise before ranking ties in reported economic rates.
-const tidy=v=>isNum(v)?Number(v.toFixed(9)):null;
-function asOfQuarters(){
- const a=selected,maxAge=({Monthly:45,Weekly:14,Quarterly:110})[a.freq]||7;
- const points=full.map(r=>({...r,date:r.pub||r.ref})).sort((a,b)=>a.date.localeCompare(b.date)||a.ref.localeCompare(b.ref));
- let i=-1,rows=[];
- for(const [date,targets] of db.outcomes){
-  while(i+1<points.length&&points[i+1].date<=date)i++;
-  if(i<0||days(points[i].date,date)>maxAge)continue;
-  const p=points[i];
-  rows.push({date,targets,ref:p.ref,asOf:p.date,x:tidy(p[view]),level:tidy(p.level),acc:tidy(p.acc)});
- }
- return rows;
-}
 function sampleFor(raw,name){
  const h=fixed(name)?3:+$('horizon').value;
  const field=fixed(name)?name:name+h;
@@ -51,8 +7,7 @@ function sampleFor(raw,name){
   if(r.date<$('window').value||!isNum(r.targets[field]))return false;
   if(sample==='test'&&r.date<'2017-01-01')return false;
   if(sample==='fit'&&(r.date<'2006-12-31'||r.date>'2016-12-31'))return false;
-  const start=month(r.date)+1,finish=month(r.date)+h;
-  if($('shock').value&&finish>=month('2020-01')&&start<=month('2021-12'))return false;
+  if($('shock').value&&inShock(r.date,h))return false;
   return true;
  }).map(r=>({...r,y:r.targets[field]}));
 }
@@ -79,9 +34,9 @@ function updateResearch(){
  if(fixedTerm)$('horizon').value='3';
  $('horizon').disabled=fixedTerm;
  const h=+$('horizon').value;
- const outcome=names[name]+(name==='gdp'?' · next quarter, annualized %':' · next '+h+'M %');
+ const outcome=horizonLabel(name,h);
  $('square').textContent='Left-axis signal at quarter end → '+outcome;
- $('statsStatus').textContent=(h>3?'Overlapping horizons share outcomes and reduce the effective sample. ':'')+'Chart window and transform apply here. The top overlay is historical. Price returns exclude dividends.';
+ $('statsStatus').textContent=(h>3?'Overlapping horizons share outcomes and reduce the effective sample. ':'')+'Chart window and transform apply here. The top overlay is historical.'+(name==='spx'?' Price returns exclude dividends.':'');
  const eligible=selected.cat==='Daily'||(selected.cat==='Release'&&$('basis').value==='release');
  $('labWarning').hidden=eligible;
  $('labBody').hidden=!eligible;
@@ -91,7 +46,7 @@ function updateResearch(){
   $('labWarning').textContent=selected.cat==='Release'?'Choose Actual release to test forward relationships. Period dates can precede publication.':'Chart only. No verified publication history for this series. Forward tests are disabled.';
   return;
  }
- const raw=asOfQuarters();
+ const raw=asOfQuarters(selected,full,view);
  const comparisons={};
  $('cross').innerHTML=Object.keys(names).map(key=>{
   const sample=sampleFor(raw,key);
@@ -108,6 +63,23 @@ function updateResearch(){
  const range=rows.length?rows[0].date.slice(0,7)+' – '+rows.at(-1).date.slice(0,7):'No pairs in view';
  const data=[['Quarter ends',rows.length,range],['Pearson r',show(corr(rows,false)),'Linear association'],['Spearman ρ',show(corr(rows)),'Rank association'],['Mean outcome',pct(avg(y)),'Realized after cutoff'],['Positive share',positive(y),'Outcome above zero']];
  $('metrics').innerHTML=data.map(([k,v,f])=>'<div><span class="caps">'+k+'</span><b>'+v+'</b><small>'+f+'</small></div>').join('');
+ const idea=db.ideas.find(i=>i.id===selected.id&&i.target===name&&i.mode===view&&(!i.size||i.size===span())&&h===3);
+ const ex=corr(rows.filter(r=>!inShock(r.date,h)));
+ $('interpret').textContent=describePairs(rows)+' Rank correlation excluding 2020–21 outcomes  '+signed(ex)+'. '+(idea?.note||'');
+ const defs={
+  eps:'Percentage change in S&P 500 blended forward EPS (BEST_EPS, 1BF). This captures analyst revisions and the rolling estimate horizon. Historical estimates can be backfilled.',
+  pe:'Percentage change in S&P 500 price divided by positive blended forward EPS. A higher multiple can reflect a higher price or lower EPS.',
+  gdp:'First advance estimate of next-quarter US real GDP growth, quarter over quarter at an annual rate. A positive number means expansion.',
+  lei:'Growth compounded from the following three first-reported monthly changes in the Conference Board US Leading Economic Index.',
+  spx:'Change in the S&P 500 price index after the cutoff, excluding dividends.'
+ };
+ $('pairGuide').textContent=defs[name]+' Signal age at cutoff is limited to '+(({Daily:7,Weekly:14,Monthly:45,Quarterly:110})[selected.freq]||7)+' calendar days.';
+ const audit=idea?.audit;
+ $('auditGuide').textContent=audit?'Fixed workbook study through 16 Dec 2026 • Error reduction vs target momentum '+gainText(audit.gain)+' • Excluding 2020–21 outcomes '+gainText(audit.sensitivity)+' • Adjusted q '+show(audit.q)+'. Negative reductions indicate worse forecasts. These three figures remain fixed when the sample changes.':'This view reports descriptive statistics. The workbook tests a fixed set of transforms and next-quarter outcomes.';
+ $('lastPairs').innerHTML=rows.slice(-5).reverse().map(r=>{
+  const end=new Date(Date.UTC(+r.date.slice(0,4),+r.date.slice(5,7)+h,0)).toISOString().slice(0,10);
+  return '<tr>'+[r.date,r.asOf,r.ref,fmt(r.x),end,pct(r.y)].map(v=>'<td>'+v+'</td>').join('')+'</tr>'
+ }).join('');
  const q=+$('bands').value/100;
  const train=raw.filter(r=>isNum(r.x)&&r.date>='2006-12-31'&&r.date<='2016-12-31').map(r=>r.x);
  const lo=percentile(train,q),hi=percentile(train,1-q);
@@ -149,7 +121,10 @@ function updateResearch(){
 $('cross').onclick=e=>{const k=e.target.dataset.y;if(k){$('outcome').value=k;updateResearch()}};
 for(const id of ['outcome','horizon','sample','bands','shock'])$(id).onchange=updateResearch;
 $('downloadPairs').onclick=()=>{
- const text=['quarter_end,known_date,reference_period,signal,outcome_percent',...paired.map(r=>[r.date,r.asOf,r.ref,r.x,r.y].join(','))].join('\r\n');
+ const csvCell=v=>'"'+String(v).replaceAll('"','""')+'"';
+ const values=[selected.name,selected.symbol,view,view==='level'||view==='growth'?'':span(),selected.freq,horizonLabel($('outcome').value,+$('horizon').value)];
+ const text=['indicator,ticker,transform,window_observations,frequency,forward_target,quarter_end,known_date,reference_or_observation_date,signal,outcome_percent',
+  ...paired.map(r=>[...values.map(csvCell),r.date,r.asOf,r.ref,r.x,r.y].join(','))].join('\r\n');
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv'}));
  a.download=[selected.id,view,span(),$('outcome').value,$('horizon').value+'M'].join('_')+'.csv';
  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);

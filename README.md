@@ -1,38 +1,51 @@
-# Economic Indicator Explorer
+# Economic indicator research
 
-Sign in to Bloomberg Desktop on the same computer. Clone the repository, then **run `main.py`** with Python 3.12 (64-bit) in your editor or run `python main.py` from the checkout. No date prompts or local data files are required.
+## Run on a Bloomberg workstation
 
-The first run uses the current Python installation if it already contains the required packages. Otherwise it creates a local `.venv`, installs the packages in `requirements.txt` and gets `blpapi` from the [Bloomberg API Library](https://professional.bloomberg.com/support/api-library/). On a restricted workstation, use an approved interpreter with these packages installed. Keep the Terminal signed in while the first history requests run.
+Sign in to Bloomberg Desktop. From the checkout, use 64-bit Python 3.12 and run these files in order. The default run needs no command-line arguments.
 
-## What opens
+```sh
+python pull_data.py
+python dashboard.py
+```
 
-The browser opens `data/Indicator_Explorer.html` when both steps finish. The HTML includes its charts and data. It can be reopened locally without Python or a server. Use the left filters to pick a series. **Compare with** includes S&P 500 price, trailing returns, forward P/E, trailing and forward EPS growth, GDP, the LEI, the US surprise composite and individual indicators. Choose a time range, date basis and level, trend or acceleration.
+1. **Pull the data.** The first script exports 75 configured series to `data/economic_data.parquet` and `data/economic_data.xlsx`. It also caches full accessible histories for the 168 reviewed Bloomberg indicators and three S&P 500 benchmarks. Wait for the chart cache confirmation. The first pull may take several minutes.
+2. **Build the two reports.** The second script reads the local cache and review workbook. It does not contact Bloomberg. Open **`data/Summary.html`** in a browser, then follow a signal to **`data/Indicator_Explorer.html`**. Keep both files together. Both include interactive charts and work offline.
 
-- **Step 1** runs `pull_data.py` for 75 configured series. It writes `economic_data.parquet` and `economic_data.xlsx` in `data/`. Missing observations stay blank. A series with no qualifying dates is omitted. If Excel locks the workbook, the run saves a timestamped copy and continues.
-- **Step 2** runs `dashboard.py` using the review workbook. It requests historical data for 168 Bloomberg series and three S&P 500 series covering price, forward EPS and trailing EPS. Unavailable series appear in a warning. The larger research list includes series with unverified dates. They remain separate from the dated export.
+The first run checks the current interpreter. If packages are missing it prepares a local `.venv`, installs `requirements.txt` and uses the [Bloomberg API Library](https://professional.bloomberg.com/support/api-library/) for `blpapi`. On a restricted computer use an approved interpreter with these packages available. Access depends on the signed-in account. Missing series are listed in the reports.
 
-Edit `config.yml` to set the export start, shared end and output folder. The automatic end uses the previous completed weekday. Charts request full accessible history through that end date. The workbook coverage audit runs through 14 Dec 2026. The fixed 20-year study uses the 16 Dec 2026 pull. The chart legend shows the dates actually plotted.
+Edit `config.yml` for the export start, shared end and output folder. Auto uses the previous completed weekday. The chart cache covers full available histories through that end. Running the report later uses the last completed pull. Run the first script again for a new date. Incremental pulls recheck the last year of chart history and reuse completed same-day requests. The dated export leaves missing observations blank and omits empty series. A locked output workbook results in a separate timestamped file.
+
+## What to read first
+
+**Summary** opens with short-term funding costs versus S&P 500 forward EPS, inflation momentum versus forward P/E, and the Empire State manufacturing survey versus US real GDP. Change the signal on each card or switch between quarterly paths and scatter plots. The shortlist includes counterexamples and signals marked Exclude in the workbook. Use **Hide workbook exclusions** to restrict the view. The underlying decisions remain unchanged.
+
+The upper lines show signals available by each quarter end. Bars directly below show the outcome in the following quarter. Rank correlations and quarter counts update with the local cache. The forecast error reductions and adjusted q values come from the fixed workbook study through 16 Dec 2026. They are separate from the interactive sample. The study did not identify a signal that passed all checks.
+
+**Indicator Explorer** lets you filter, transform and compare individual series. Selecting a summary signal opens the matching feature, forecast target and horizon. The detail page lists the latest five matched observations with the date known, reference period and subsequent outcome. Download all matches for inspection.
+
+## Optional shortcuts
 
 | Run | Behavior |
 | --- | --- |
-| `python main.py` | Update both outputs and open the dashboard |
+| `python main.py` | Update both reports and open Summary |
 | `python main.py --no-open` | Update without launching a browser |
 | `python main.py --offline` | Rebuild from existing caches with a covered end date |
 | `python main.py --refresh` | Reload full chart histories and retry failed panel requests |
 
-The first pull can take several minutes. On subsequent dates the chart update rechecks the last year of each series. Same-day reruns reuse completed requests. Keep the output folder and its hidden cache private, including any custom output folder. The repository workbook omits Bloomberg sample values.
+Options such as `pull_data.py --start` or `--end` are for panel-only exports. For the standard workflow, set dates in the configuration and run both scripts without arguments. Keep local reports, data files and hidden caches private. The public workbook omits Bloomberg sample values. The templates in `dashboard_assets/` are required for report generation.
 
 ## Comparing indicators with subsequent outcomes
 
-**Historical overlay** shows what each series looked like on its own scale. Dated releases default to steps on publication days. The right axis can show a past return. **What happened next?** instead pairs each quarter-end signal with the subsequent outcome. Selecting a chart idea sets both views. The lower outcome can then be changed independently.
+**Historical overlay** shows what each series looked like on its own scale. Dated releases default to steps on publication days. The right axis is a historical comparison. **What happened next?** pairs each quarter-end signal with the subsequent outcome. Selecting a chart idea sets both views. The lower outcome can then be changed independently.
 
 | Target | Outcome after the cutoff |
 | --- | --- |
-| S&P 500 | Price change over 3, 6 or 12 months, excluding dividends |
-| Forward EPS | Percentage change in Bloomberg blended forward EPS over the same horizons, including horizon roll |
+| Forward EPS | Percentage change in Bloomberg blended forward EPS over 3, 6 or 12 months, including horizon roll |
 | Forward P/E | Percentage change in the ratio of S&P 500 price to positive forward EPS |
 | Real GDP | Annualized growth in the following quarter, using the advance estimate |
 | LEI | Compounded first-reported percentage changes for the following three reference months |
+| S&P 500 price | Optional forward price change over 3, 6 or 12 months, excluding dividends |
 
 **Timing.** At each quarter end, use the last eligible release or daily observation. A Jan 5 release changes only its own series. Other signals stay at their previously published readings until their next release, for example Jan 12. A new print never changes what was known on Jan 4. The age limits are 7, 14, 45 and 110 days for daily, weekly, monthly and quarterly inputs. These are end-of-day snapshots. Only the forward analysis carries readings to a cutoff. The exported panel keeps blanks. Choosing reference periods disables the forward study for releases. Unverified and calendar-only series remain available for visual review.
 
@@ -48,7 +61,7 @@ For a candidate composite, keep the continuous signal and test two additional te
 
 **20Y Findings** summarizes the five targets, weekly smoothing, acceleration and extreme readings. **20Y Tests** includes 395 training selections and 314 additional acceleration tests. Filter column D for “accel.” to see all 371 acceleration checks. Column U of the main sheet links to results. **Release Clock** illustrates how asynchronous releases enter a time series.
 
-The workbook is a fixed study. Running `main.py` refreshes the exports and the interactive statistics. The workbook chooses a transform using only outcomes available by year-end 2016 and measures subsequent performance. The dashboard's earlier sample is by forecast origin and can include outcomes published in 2017. The workbook adjusts across 709 tests. No signal passed both the adjusted association and forecast improvement rules. The interactive variants and tail tables remain exploratory.
+The workbook is a fixed study. The two scripts refresh the exports and interactive statistics. The workbook chooses a transform using only outcomes available by year-end 2016 and measures subsequent performance. The dashboard's earlier sample is by forecast origin and can include outcomes published in 2017. The workbook adjusts across 709 tests. No signal passed both the adjusted association and forecast improvement rules. The interactive variants and tail tables remain exploratory.
 
 
 [Open the indicator review](Economic_Indicator_Review.xlsx). Column K identifies all 36 distinct releases on the US ECSU screen. Consumption covers 8, Employment 6, Ex-AI Investment 3 and Income 1. The other 18 remain in Other / To Discuss. Column N flags published industry breakdowns. Hover over a flag for its rationale and source. Column P holds editable decisions. Save edits and rerun the dashboard. Use the existing worksheet names and column order.
@@ -66,6 +79,6 @@ The dashboard charts the reviewed series. A Yes flag does not download its indus
 
 Dated chart series use initial values matched between reference-period and release-date Bloomberg requests, subject to the documented joint LEI releases. Selecting a reference period moves the plotted value to the period it describes. Daily market observations, calendar links and unverified histories have separate labels. Historical snapshots can include backfills. Inspect each axis before interpreting a chart or its correlation.
 
-For the rationale behind the production groups, see [Bloomberg Data Overview](Bloomberg_Data_Overview.txt).
+For the rationale behind the production groups, see [Bloomberg Data Overview](docs/Bloomberg_Data_Overview.txt).
 
 The final row is a separate external comparison from OpenAI Signals, stored in Sources and Methods. The 168 Bloomberg indicators and the production panel exclude this public series.

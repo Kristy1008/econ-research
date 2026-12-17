@@ -14,6 +14,11 @@ import re
 import shutil
 import time
 
+if __name__ == "__main__":
+    import sys
+    from main import ensure_packages
+    ensure_packages("--offline" in sys.argv or "--plan" in sys.argv)
+
 import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -857,7 +862,14 @@ def main(argv=None):
         save(cache, frame, ledger)
     panel = make_panel(items, frame, start, end)
     export(folder, items, panel)
+    return folder, end, args.offline
 
 
 if __name__ == "__main__":
-    main()
+    # Explicit export options keep their panel-only behavior.
+    run = main()
+    if run and all(arg == "--offline" for arg in sys.argv[1:]):
+        from dashboard import prepare
+        folder, end, offline = run
+        prepare(folder, end, offline=offline)
+        print("Run dashboard.py to build the summary and indicator explorer.")

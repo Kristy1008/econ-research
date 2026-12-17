@@ -45,11 +45,11 @@ tr.chosen td{background:#e1f4ef;color:#00645f;font-weight:bold}
 #downloadPairs{font-size:12px}.lab .navtxt{border-bottom:1px solid #dae5ec;padding-bottom:10px}
 @media(max-width:1120px){.metrics{grid-template-columns:repeat(3,1fr)}}@media(max-width:840px){.figures{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}.lab{padding:12px}.tools .tabs button{padding:6px;font-size:12px}.tabs{flex-wrap:wrap}.tools label{max-width:100%}}
 </style><script>__PLOTLY__</script></head>
-<body><header><svg viewBox="0 0 34 32" aria-hidden="true"><path fill="none" stroke="#79d8c8" stroke-width="3" d="M1 23L11 12L19 18L32 3"/><path fill="none" stroke="white" stroke-width="3" d="M2 30H32"/></svg><b>Economic Indicator Explorer</b><span>US research &nbsp; / &nbsp; Bloomberg &nbsp; / &nbsp; Request end __END__</span><a href="__BOOK__">Open review ↗</a></header>
+<body><header><svg viewBox="0 0 34 32" aria-hidden="true"><path fill="none" stroke="#79d8c8" stroke-width="3" d="M1 23L11 12L19 18L32 3"/><path fill="none" stroke="white" stroke-width="3" d="M2 30H32"/></svg><b>Economic Indicator Explorer</b><span>US research &nbsp; / &nbsp; Bloomberg &nbsp; / &nbsp; Request end __END__</span><a href="Summary.html">Summary</a><a href="__BOOK__">Workbook ↗</a></header>
 <main><aside><div class="filters">
 <div class="row spread"><b id="count"></b><button id="clear">Reset filters</button></div>
 <input type="search" id="search" placeholder="Search name, ticker or index" aria-label="Search indicators">
-<select id="source" aria-label="Bloomberg monitor"><option value="">All research lists</option><option value="ecs">ECSU · composite and sectors</option><option value="members">ECSU · release measures</option><option value="ws">WSL 469 · matched tickers</option><option value="extra">WSL 469 · new in v7</option><option value="ai">AI adoption, usage and cost</option></select>
+<select id="source" aria-label="Bloomberg monitor"><option value="">All research lists</option><option value="ecs">ECSU · composite and sectors</option><option value="members">ECSU · release measures</option><option value="ws">WSL 469 · matched tickers</option><option value="extra">WSL 469 · additional series</option><option value="ai">AI adoption, usage and cost</option></select>
 <select id="group" aria-label="Economic group"><option value="">All groups</option></select>
 <select id="industry" aria-label="Industry breakdown">
 <option value="">All industry breakdowns</option><option value="Yes">Yes · industry detail available</option>
@@ -62,18 +62,18 @@ tr.chosen td{background:#e1f4ef;color:#00645f;font-weight:bold}
 <section><div id="missing" hidden class="notice warn"></div><div id="empty" hidden>No indicators match these filters. Try a broader search.</div>
 <div id="panel">
 <div class="row quick"><span class="caps">Chart ideas</span>
-<button data-item="ISMPrices" data-comp="spx3" data-view="mean" data-size="6" data-y="spx">ISM prices × S&amp;P 500</button>
+<button data-item="commercial_paper_spread" data-comp="eps" data-y="eps">Funding spread × EPS</button>
+<button data-item="Bloomberg" data-comp="eps" data-y="eps">US surprises × EPS</button>
+<button data-item="pce_yoy" data-comp="pe" data-view="acc" data-size="3" data-y="pe">PCE inflation acceleration × P/E</button>
+<button data-item="HY" data-comp="pe" data-view="mean" data-size="5" data-y="pe">High yield × P/E</button>
 <button data-item="EMPIRE" data-comp="gdp" data-y="gdp">Empire State × GDP</button>
-<button data-item="pce_yoy" data-comp="pe" data-view="acc" data-y="pe">PCE acceleration × P/E</button>
-<button data-item="payroll_change" data-comp="forward" data-view="acc" data-y="eps">Payrolls × EPS</button>
-<button data-item="core_pce_yoy" data-comp="lei" data-view="mean" data-size="6" data-y="lei">Core PCE × LEI</button>
-<button data-item="vix" data-comp="spx3" data-y="spx">VIX extremes</button></div>
+<button data-item="core_pce_yoy" data-comp="lei" data-view="mean" data-size="6" data-y="lei">Core PCE × LEI</button></div>
 <div class="row"><div class="eyebrow" id="crumb"></div><div class="row nav"><small id="position"></small><button id="prev" aria-label="Previous indicator">←</button><button id="next" aria-label="Next indicator">→</button></div></div>
 <h1 id="title"></h1><div class="row" id="meta"></div><p id="info"></p>
 <div class="card plot">
 <div class="tools"><label><span class="caps">Indicator view</span><div class="tabs" id="views"><button data-mode="level" class="on">Level</button><button data-mode="growth" hidden>Growth</button><button data-mode="mean">Mean</button><button data-mode="change">Change</button><button data-mode="trend">Trend</button><button data-mode="acc">Acceleration</button></div></label>
-<label><span class="caps">Lookback</span><select id="lookback"></select></label>
-<label><span class="caps">Compare with</span><select id="target"><option value="spx3">S&amp;P 500 · past 3M return</option><option value="spx">S&amp;P 500 · price</option><option value="pe">S&amp;P 500 · forward P/E</option><option value="trail">S&amp;P 500 EPS · trailing YoY</option><option value="forward">S&amp;P 500 EPS · forward YoY</option><option value="ecs">US surprise composite</option><option value="eps">S&amp;P 500 forward EPS</option><option value="eps3">Forward EPS · 3M change</option><option value="gdp">US real GDP · advance</option><option value="lei">US LEI · MoM</option><option value="none">Indicator only</option></select></label>
+<label><span class="caps">Transform window</span><select id="lookback"></select></label>
+<label><span class="caps">Historical comparison</span><select id="target"><option value="eps">S&amp;P 500 forward EPS · USD</option><option value="pe">S&amp;P 500 forward P/E · multiple</option><option value="gdp">US real GDP · advance, annualized QoQ %</option><option value="forward">S&amp;P 500 forward EPS · YoY %</option><option value="eps3">S&amp;P 500 forward EPS · 3M change %</option><option value="trail">S&amp;P 500 trailing EPS · YoY %</option><option value="ecs">Bloomberg US economic surprises</option><option value="lei">US LEI · first reported MoM %</option><option value="none">Indicator only</option></select></label>
 <label><span class="caps">Time axis</span><select id="basis"></select></label>
 <label><span class="caps">Window</span><select id="window"><option value="">Full history</option><option value="__START240__" selected>20 years</option><option value="__START120__">10 years</option><option value="__START60__">5 years</option><option value="__START24__">2 years</option><option value="__START12__">12 months</option><option value="__START6__">6 months</option></select></label></div>
 <div id="notice" class="notice"></div><div class="row spread" style="margin-bottom:9px"><b class="caps">Historical overlay · independent axes</b><a href="#lab" style="color:#006e68;font-size:12px">Test subsequent outcomes ↓</a></div><div id="legend"></div>
@@ -83,7 +83,7 @@ tr.chosen td{background:#e1f4ef;color:#00645f;font-weight:bold}
 <div class="row spread navtxt"><div><div class="eyebrow">Quarter-end analysis</div><h2>What happened next?</h2><div id="square">Uses the selected transform above and outcomes after each quarter end.</div></div>
 <button id="downloadPairs">Export paired observations ↓</button></div>
 <div class="tools" style="margin-top:13px">
-<label><span class="caps">Future outcome</span><select id="outcome"><option value="spx">S&amp;P 500 price return</option><option value="gdp">Real GDP · advance</option><option value="eps">Forward EPS change</option><option value="pe">Forward P/E change</option><option value="lei">LEI growth</option></select></label>
+<label><span class="caps">Future outcome</span><select id="outcome"></select></label>
 <label><span class="caps">Horizon</span><select id="horizon"><option value="3">3 months</option><option value="6">6 months</option><option value="12">12 months</option></select></label>
 <label><span class="caps">Forecast origins</span><select id="sample"><option value="test">2017 onward</option><option value="fit">2006 Q4 – 2016 origins</option><option value="all">Entire chart window</option></select></label>
 <label><span class="caps">Extreme bands</span><select id="bands"><option value="20">Bottom / top 20%</option><option value="10">Bottom / top 10%</option><option value="25">Bottom / top 25%</option></select></label>
@@ -92,6 +92,10 @@ tr.chosen td{background:#e1f4ef;color:#00645f;font-weight:bold}
 <div id="statsStatus"></div><div id="labWarning" class="notice warn" hidden></div>
 <div id="labBody">
 <div id="metrics" class="metrics"></div>
+<div id="interpret" class="notice"></div>
+<details open><summary>Signal timing and forecast evidence</summary><p id="pairGuide"></p><p id="auditGuide"></p>
+<div class="scroll"><table><thead><tr><th>Quarter end</th><th>Known on</th><th>Reference or observation</th><th>Signal</th><th>Outcome period ends</th><th>Outcome</th></tr></thead><tbody id="lastPairs"></tbody></table></div>
+<p class="muted">Each row uses only the signal known by the quarter end. The rightmost columns look forward. GDP and LEI releases arrive after the outcome period. Dates are end-of-day, with no intraday timing assumption.</p></details>
 <div class="figures"><div><h3>Signal vs subsequent outcome</h3><div class="muted" id="scatterLabel"></div><div class="mini" id="scatter"></div></div><div><h3>Rolling rank correlation</h3><div class="muted">20 consecutive quarterly pairs · gaps break the line</div><div class="mini" id="rolling"></div></div></div>
 <div class="row spread"><h3>Does the relationship change at extremes?</h3><span class="chip" id="threshold"></span></div>
 <p id="tailNote" class="muted"></p>
@@ -100,7 +104,7 @@ tr.chosen td{background:#e1f4ef;color:#00645f;font-weight:bold}
 <p class="muted">Omit one episode shows the range of mean gaps against the same middle group, dropping one low or high episode at a time. A range crossing zero means a single episode can reverse the sign. The range measures sensitivity to individual episodes.</p>
 <h3>Compare all five outcomes</h3>
 <p class="muted">Click an outcome to update the plots. The last two columns compare the original reading and acceleration on the same dates. Each uses its own paired sample when the middle columns differ.</p>
-<div class="scroll"><table><thead><tr><th>Outcome</th><th>Pairs</th><th>Pearson r</th><th>Rank ρ</th><th>Common N</th><th>Latest ρ</th><th>Accel. ρ</th></tr></thead><tbody id="cross"></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>Outcome</th><th>Pairs</th><th>Pearson r</th><th>Rank ρ</th><th>Common N</th><th>Raw level ρ</th><th>Acceleration ρ</th></tr></thead><tbody id="cross"></tbody></table></div>
 <p class="muted">These are descriptive relationships. A high correlation can reflect a single cycle. Test a fixed rule on new data before changing factor weights.</p>
 </div></div>
 <div class="card" style="margin-top:14px;padding:14px 18px"><h3>Workbook audit through 14 Dec 2026 <span class="muted"> &nbsp; / &nbsp; first and last returned dates</span></h3><div id="dates" class="row spread"></div><div class="muted" id="caution" style="margin-top:8px"></div></div><div class="grid"><div class="card"><h3>Same-period changes</h3><div id="relation"></div><div class="muted" id="detail"></div></div>
@@ -112,23 +116,19 @@ tr.chosen td{background:#e1f4ef;color:#00645f;font-weight:bold}
 <p>SPX Index TRAIL_12M_EPS measures trailing earnings. Annual growth uses the most recent observation on or before the year-earlier date within seven days. Nonpositive bases are excluded. Forward EPS growth also reflects changes in the estimate horizon. Neither EPS history is a frozen vintage.</p>
 <p>ECSU identifies measures shown on Bloomberg’s US surprise screen on 17 Dec 2026. The screen supplies no historical weights here. WSL 469 labels selected exact ticker matches from Alternative Economic Indexes &amp; Data. A dash means a match was not established.</p>
 <p>External comparison at the bottom of the list: Chatterji et al. (2026), <a href="https://openai.com/signals/data-download/">OpenAI Signals v3.0</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. US work-related consumer message share converted to percent at reference month end.</p>
-<p>Industry detail describes the publisher’s coverage. It does not imply availability of industry-specific first releases. The chart shows the selected aggregate. Use the compare menu to choose a second series. The workbook audit is fixed. Chart observations use the current pull.</p><p>US cycle timing is an economic hypothesis relative to real activity. It is independent of publication lag and does not measure predictive power. A dash means no verified membership. The Citi list is historical. The workbook contains source links.</p>
+<p>Industry detail describes the publisher’s coverage. It does not imply availability of industry-specific first releases. The chart shows the selected aggregate. Use the compare menu to choose a second series. The workbook audit is fixed. Chart observations use the current pull.</p><p>US cycle timing describes the proposed relationship to real activity. Workbook decisions are separate from the empirical results. It is independent of publication lag and does not measure predictive power. A dash means no verified membership. The Citi list is historical. The workbook contains source links.</p>
 <p>Direct prints use matched Bloomberg actuals at the stated release stage, including four LEI records checked against joint bulletins. Reference dates label the period covered. A calendar link can establish report timing while the historical value may have been revised. Daily market and index histories are observations. Intraday publication times are outside this study.</p>
 <p>Full history uses matched reported events where possible. The raw history shown in the coverage card can be longer. Other series use observations or reference periods. Calendar-only links were checked in the two-year sample. The benchmark starts no earlier than the first plotted indicator date.</p><p>Forward EPS uses SPX Index BEST_EPS with the 1BF blended forward horizon in USD. The three-month change compares the daily estimate with the last available estimate on or before the date three months earlier, within seven days. GDP shows the advance quarter-on-quarter annualized rate. No missing GDP value is filled.</p>
 <p>Mean uses a trailing block. Trend compares adjacent block means. Acceleration compares consecutive trends, or adjacent means for reported growth and changes. Forward tests use only completed outcomes. Values can be backfilled by the provider. These are descriptive chart views. Dual axes scale separately. Zoom by dragging and double-click to reset.</p></details>
 </div></section></main><script>
 const db=__DATA__;
+__COMMON_JS__
 
-const $=id=>document.getElementById(id),items=db.items,byId=Object.fromEntries(items.map(a=>[a.id,a])),
-esc=s=>String(s??'—').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'),
-fmt=x=>x==null?'—':x.toLocaleString('en-US',{maximumFractionDigits:3}),
-month=s=>+s.slice(0,4)*12+Number(s.slice(5,7))-1,
-days=(a,b)=>(Date.parse(b)-Date.parse(a))/86400000,
-tier={Release:'Dated print',Calendar:'Calendar only',Unverified:'Date unverified',Daily:'Daily observation'};
 if(db.missing.length){
  $('missing').hidden=false;
  $('missing').textContent='Unavailable in this pull: '+db.missing.join(', ')+'. Check the Python log for details.';
 }
+for(const [k,v] of Object.entries(names))$('outcome').add(new Option(v,k));
 const targets={ecs:'Bloomberg',gdp:'gdp_advance',lei:'LEImom'};
 for(const opt of $('target').options){
  if(opt.value!=='none'&&!(targets[opt.value]?byId[targets[opt.value]]:db[opt.value]?.length)) opt.disabled=true;
@@ -141,10 +141,11 @@ const all=document.createElement('optgroup');
 all.label='Compare with another indicator';
 for(const a of [...items].sort((a,b)=>a.name.localeCompare(b.name)))all.append(new Option(a.name,'item:'+a.id));
 $('target').append(all);
-let selected=byId.ISMPrices||items.find(a=>a.cat==='Release')||items[0],filtered=items,view='mean',full=[];
+let selected=byId.commercial_paper_spread||items.find(a=>a.cat==='Release')||items[0],filtered=items,view='level',full=[];
 const reportDate='__END__';
-const special=new Set(['world_sales_ntm','world_eps_ntm','world_ebitda_ntm','CPILFESL']);
 function modes(){
+ $('lookback').disabled=['level','growth'].includes(view);
+ $('lookback').parentElement.style.display=$('lookback').disabled?'none':'';
  const growth=special.has(selected.id);
  $('views').querySelector('[data-mode="growth"]').hidden=!growth;
  if(!growth&&view==='growth')view='level';
@@ -172,7 +173,7 @@ function choose(a,scroll=true){
  const sizes=weekly?[1,4,8,13]:quarter?[1,2,4]:monthly||bi?[1,3,6,12]:[1,5,21,63];
  const suffix=weekly?'week':monthly?'month':quarter?'quarter':'observation';
  let preset=$('lookback').dataset.next;
- const n=preset||(!changed&&preset===undefined&&$('lookback').value)|| (a.id==='ISMPrices'&&view==='mean'?6:quarter?1:weekly?4:monthly||bi?3:21);
+ const n=preset||(!changed&&preset===undefined&&$('lookback').value)|| (quarter?1:weekly?4:monthly||bi?3:21);
  $('lookback').replaceChildren(...sizes.map(v=>new Option(v+' '+suffix+(v>1?'s':''),v)));
  $('lookback').value=n;delete $('lookback').dataset.next;
  modes();
@@ -183,7 +184,7 @@ function choose(a,scroll=true){
  $('prev').disabled=i===0;$('next').disabled=i===filtered.length-1;
  $('crumb').textContent=a.group+'   /   '+(a.origin==='New'?'Additional candidate':a.origin==='External'?'OpenAI Signals':'Original coverage');
  $('title').textContent=a.name;$('info').innerHTML='<b>What it measures</b> &nbsp; '+esc(a.what)+'<br><b>Why it matters</b> &nbsp; '+esc(a.why);
- $('meta').innerHTML='<span class="tag">'+esc(a.timing)+'</span><span class="muted">'+esc([a.symbol,a.freq+(a.freq==='Intraday'?' · sampled daily':''),a.field,a.decision].join('   /   '))+'</span>';
+ $('meta').innerHTML='<span class="tag">'+'US cycle timing · '+esc(a.timing)+'</span><span class="muted">'+esc([a.publisher||'External reference',a.symbol,a.freq+(a.freq==='Intraday'?' · sampled daily':''),a.field,'Workbook decision · '+a.decision].join('   /   '))+'</span>';
  if(a.industry==='Yes')$('meta').innerHTML+='<span class="tag">Industry · '+esc(a.kind)+'</span>';
  if(a.role!=='—')$('meta').innerHTML+='<span class="tag source">ECSU · '+esc(a.ecs)+'</span>';
  if(a.wsl!=='—')$('meta').innerHTML+='<span class="tag source">WSL 469 · '+esc(a.wsl)+'</span>';
@@ -204,37 +205,11 @@ function choose(a,scroll=true){
  refreshData();
 }
 function refreshData(){
- full=transform(selected);
+ full=transform(selected,span());
  $('obs').innerHTML=full.slice(-100).reverse().map(p=>'<tr><td>'+p.ref+'</td><td>'+(p.pub||'—')+'</td><td>'+fmt(p.level)+'</td><td>'+fmt(p.mean)+'</td><td>'+fmt(p.change)+'</td><td>'+fmt(p.trend)+'</td><td>'+fmt(p.acc)+'</td></tr>').join('');
  draw();
 }
-function contiguous(a,u,v){
- const gap=days(u,v);
- if(a.freq==='Monthly')return month(v)-month(u)===1;
- if(a.freq==='Quarterly')return month(v)-month(u)===3;
- if(a.freq==='Biweekly')return gap>=12&&gap<=16;
- if(a.freq==='Weekly')return gap>=5&&gap<=9;
- return gap>0&&gap<=(a.id==='TSAT'?1:7)
-}
 function span(){return +$('lookback').value||1}
-function transform(a){
- const n=span(),base=special.has(a.id)?(a.id==='CPILFESL'?1:21):0;
- let raw=[],sums=[0];
- return a.values.map(([ref,pub,level],i)=>{
-  const broken=i>0&&!contiguous(a,a.values[i-1][0],ref);
-  if(broken){raw=[];sums=[0]}
-  const prev=raw[raw.length-base];raw.push(level);
-  const value=base?(prev>0?100*(level/prev-1):null):level;
-  if(value!==null)sums.push(sums.at(-1)+value);
-  const k=sums.length-1;
-  function block(lag){const j=k-lag*n;return j>=n?(sums[j]-sums[j-n])/n:null}
-  const mean=block(0),prior=block(1),older=block(2);
-  const change=k>n?value-(sums[k-n]-sums[k-n-1]):null;
-  const trend=prior===null?null:mean-prior;
-  const acc=(a.rate||base)?trend:older===null?null:trend-prior+older;
-  return {ref,pub,level,growth:base?value:null,mean,change,trend,acc,broken}
- })
-}
 function visible(arr,mode,usePub){
  const start=$('window').value;
  return arr.map(r=>({...r,x:usePub?r.pub:r.ref,y:r[mode]})).filter(r=>r.x&&r.x>=start).sort((a,b)=>a.x.localeCompare(b.x)||a.ref.localeCompare(b.ref))
@@ -274,7 +249,7 @@ function draw(){
  const byPeriod=period&&a.basis==='Release';
  const x=visible(full,view,usePub);
  const b=byId[t.startsWith('item:')?t.slice(5):targets[t]];
- let y=t==='none'?[]:b?visible(transform(b),'level',b.basis==='Release'&&!byPeriod):visible(transform({freq:'Daily',values:db[t]}),'level',false);
+ let y=t==='none'?[]:b?visible(transform(b,1),'level',b.basis==='Release'&&!byPeriod):visible(transform({freq:'Daily',values:db[t]},1),'level',false);
  if(x.length)y=y.filter(v=>v.x>=x[0].x);else y=[];
 
  const xx=x.filter(p=>p.y!=null),yy=y.filter(p=>p.y!=null);
@@ -287,6 +262,7 @@ function draw(){
  usePub?'Verified releases only. '+(a.hist.gap>0?'Unmatched records are omitted. ':''):'Daily observations. No discrete macro release is required. ';
  if(t.startsWith('item:'))info+=' Right axis uses '+(b.basis==='Daily'?'observation dates.':b.basis==='Period'||byPeriod?'reference periods.':'matched release dates.')+(b.cat==='Unverified'||b.cat==='Calendar'?' Publication timing is unverified.':'');
  if(t==='ecs')info+=' ECSURPUS uses daily observations.';
+ if(t==='eps'||t==='eps3')info+=' Forward EPS is the blended next-12-month estimate. Changes reflect both revisions and the rolling horizon.';
  if(t==='pe')info+=' Forward P/E uses the S&P 500 price and blended forward EPS. Historical forecasts may be backfilled.';
  if(t==='trail'||t==='forward')info+=' '+(t==='trail'?'EPS is trailing 12-month earnings growth.':'EPS is growth in the blended forward estimate, including horizon roll.')+' Historical snapshots may be revised.';
  if(b&&['gdp','lei'].includes(t))info+=' '+(t==='gdp'?'GDP':'LEI')+' uses '+(byPeriod?'reference periods.':'publication dates.');
@@ -294,10 +270,10 @@ function draw(){
  $('notice').textContent=info;
  const unit=view!=='level'&&special.has(a.id)?'%':a.unit;const u=['acc','trend','change'].includes(view)&&unit==='%'?'pp':unit,blue='#00756e',gold='#b15a23';
  const name=({level:'Reported series',growth:'Growth',mean:'Trailing average',change:'Change',trend:'Trend',acc:'Acceleration'})[view];
- const bench=t.startsWith('item:')?b.name+' · '+b.unit:{spx:'S&P 500 · price',spx3:'S&P 500 · past 3M return %',pe:'S&P 500 · forward P/E',trail:'S&P 500 trailing EPS · YoY %',forward:'S&P 500 forward EPS · YoY %',ecs:'Bloomberg US surprise · index',eps:'S&P 500 forward EPS · USD',eps3:'Forward EPS · 3M %',gdp:'Advance GDP · QoQ annualized %',lei:'US LEI · MoM %'}[t];
+ const bench=t.startsWith('item:')?b.name+' · '+b.unit:{pe:'S&P 500 forward P/E · multiple',trail:'S&P 500 trailing EPS · YoY %',forward:'S&P 500 forward EPS · YoY %',ecs:'Bloomberg US surprise · index',eps:'S&P 500 forward EPS · USD',eps3:'S&P 500 forward EPS · 3M change %',gdp:'Advance GDP · QoQ annualized %',lei:'US LEI · MoM %'}[t];
  function key(label,rows,col,side){
  const r=rows.at(-1);return '<div style="color:'+col+';text-align:'+side+'">'+esc(label)+' &nbsp; <strong>'+fmt(r?.y)+'</strong><span>'+side.toUpperCase()+' AXIS &nbsp; / &nbsp; '+rows.length+' observations'+(r?' &nbsp; / &nbsp; '+r.x:'')+'</span></div>'}
- $('legend').innerHTML=key(name+' · '+u,xx,blue,'left')+(bench?key(bench,yy,gold,'right'):'');
+ $('legend').innerHTML=key(a.name+' · '+name+' · '+u,xx,blue,'left')+(bench?key(bench,yy,gold,'right'):'');
  const lines=[trace(x,a.name,blue,'y',x.length>125&&x.filter(p=>p.broken).length<x.length*.1,a.basis==='Daily')];
  if(bench)lines.push(trace(y,bench,gold,'y2',y.length>125,!b||b.basis==='Daily'));
  if(usePub)lines[0].line.shape='hv';
@@ -331,19 +307,32 @@ document.querySelector('.quick').onclick=e=>{
  filter(true)
 };
 $('target').onchange=()=>{
- const name=({spx:'spx',spx3:'spx',eps:'eps',eps3:'eps',forward:'eps',pe:'pe',lei:'lei',gdp:'gdp'})[$('target').value];
+ const name=({eps:'eps',eps3:'eps',forward:'eps',pe:'pe',lei:'lei',gdp:'gdp'})[$('target').value];
  if(name)$('outcome').value=name;
  draw()
 };
 $('window').onchange=draw;
 $('lookback').onchange=refreshData;
 $('basis').onchange=draw;
-$('views').onclick=e=>{if(!e.target.dataset.mode)return;view=e.target.dataset.mode;for(const b of $('views').children)b.classList.toggle('on',b.dataset.mode===view);draw()};
+$('views').onclick=e=>{if(!e.target.dataset.mode)return;view=e.target.dataset.mode;modes();draw()};
 $('csv').onclick=()=>{
  let rows=[['id','date_basis','observation_or_reference','release_or_calendar_link','field','unit','value','mean','change','trend','acceleration','growth_percent'],
  ...full.map(r=>[selected.id,selected.cat,r.ref,r.pub,selected.field,selected.unit,r.level,r.mean,r.change,r.trend,r.acc,r.growth])];
  const url=URL.createObjectURL(new Blob([rows.map(r=>r.join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
  const a=document.createElement('a');a.href=url;a.download=selected.id+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)};
 __RESEARCH_JS__
-filter(true);
+function openIdea(){
+ const preset=db.ideas.find(i=>'#'+i.id+'-'+i.target===location.hash);
+ if(!preset){filter(true);return}
+ for(const id of ['search','group','quality','cycle','origin','source','industry'])$(id).value='';
+ selected=byId[preset.id];view=preset.mode;
+ $('lookback').dataset.next=preset.size||'';
+ const target=$('target').querySelector('option[value="'+preset.target+'"]');
+ $('target').value=target&&!target.disabled?preset.target:'none';
+ $('outcome').value=preset.target;$('sample').value='test';$('horizon').value='3';
+ $('window').value='';$('bands').value='20';$('shock').value='';
+ filter(true);window.scrollTo(0,0)
+}
+window.addEventListener('hashchange',()=>{if(location.hash!=='#lab')openIdea()});
+openIdea();
 </script></body></html>

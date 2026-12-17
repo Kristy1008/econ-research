@@ -32,7 +32,7 @@ def ensure_packages(offline):
     if 'blpapi' in missing:
         subprocess.run([*pip, '--index-url', BLOOMBERG_INDEX, 'blpapi'], check=True)
     if Path(sys.prefix).resolve() != env.resolve():
-        raise SystemExit(subprocess.call([str(python), str(ROOT / 'main.py'), *sys.argv[1:]]))
+        raise SystemExit(subprocess.call([str(python), str(Path(sys.argv[0]).resolve()), *sys.argv[1:]]))
 
 
 def main():
@@ -58,7 +58,8 @@ def main():
         options.append('--retry-failed')
     pull_data.main(options)
     print('2/2  Loading the review universe and building the dashboard ...', flush=True)
-    page = dashboard.build(folder, end, offline=args.offline, refresh=args.refresh)
+    dashboard.prepare(folder, end, offline=args.offline, refresh=args.refresh)
+    page = dashboard.build(folder, end, offline=True)
     if not args.no_open:
         webbrowser.open(page.resolve().as_uri())
 

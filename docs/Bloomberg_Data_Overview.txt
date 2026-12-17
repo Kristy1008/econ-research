@@ -27,9 +27,9 @@ The survey checks do not establish the exact forecast submission cutoff.
 N/A in H means no verified initial release qualified for the ratio.
 The public workbook contains dates and availability without sample values.
 
-Run main.py with Bloomberg Desktop signed in. The first step refreshes
-the configured 75-series Excel and Parquet panel. The second step builds
-data/Indicator_Explorer.html from the Bloomberg review list.
+Sign in to Bloomberg Desktop and run pull_data.py. This refreshes the
+75-series Excel and Parquet panel and caches the longer chart histories.
+Run dashboard.py to build data/Summary.html and data/Indicator_Explorer.html.
 See README.md for setup and refresh options.
 The end date applies to both steps. The chart history can begin before
 the panel start. Keep local caches and generated files private.

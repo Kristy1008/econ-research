@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Economic research | Summary</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.5 "Segoe UI",Arial,sans-serif;color:#142f43;background:#f3f6f8;--edge:#d9e4ea;--teal:#006e65;--muted:#506a7e;--navy:#122f43}
+header{background:var(--navy);color:white}header>div,main{max-width:1550px;margin:auto;padding:0 clamp(14px,3.5vw,62px)}
+header>div,.row,nav,.tabs{display:flex;align-items:center;gap:13px;flex-wrap:wrap}header>div{min-height:62px;padding-block:12px}
+header b{font-size:18px;letter-spacing:-.45px}header svg{width:30px}nav{margin-left:auto}nav a{font-size:13px;color:white;padding:6px 12px;border:1px solid #608092;border-radius:6px}nav a:hover{color:#aeede1}
+main{padding-bottom:48px}.row{justify-content:space-between}.intro{padding:26px 0 16px;align-items:end}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(24px,2.4vw,36px);letter-spacing:-1px;line-height:1.3}h2{font-size:21px;letter-spacing:-.55px}h3{font-size:18px;letter-spacing:-.4px;line-height:1.3}
+.kicker,thead{font-size:11px;font-weight:700;letter-spacing:1.25px;text-transform:uppercase;color:var(--teal)}.kicker{margin-bottom:4px}
+a{color:var(--teal);text-decoration:none;font-weight:600}a:hover{text-decoration:underline}
+button,select{font:inherit;font-size:13px;cursor:pointer;border:1px solid #cadbe2;background:#fff;color:var(--navy);padding:6px 11px;border-radius:6px}button.active{background:var(--teal);color:white;border-color:var(--teal)}
+small,.muted{font-size:12px;color:var(--muted)}.tabs{gap:6px}.intro .muted{font-size:13px;margin-top:5px}
+#cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}article,.panel{background:white;border:1px solid var(--edge);border-radius:12px;padding:18px;min-width:0}
+article{display:flex;flex-direction:column;border-top:3px solid var(--teal);gap:7px}article .heading{min-height:77px}article select{width:100%;font-size:12px}.review{display:block;font-weight:600;color:#546d7e;font-size:11px;margin-top:3px}.audit{background:#f4f7f9;border-radius:6px;padding:9px;font-size:12px;line-height:1.45}.tabs label{font-size:12px;color:#476171;display:flex;align-items:center;gap:3px}
+article p{font-size:13px;line-height:1.5;color:#345266}article .read{font-weight:600;color:var(--navy)}article a{margin-top:auto;padding-top:7px}
+.chart{height:217px}.key{display:flex;gap:9px;flex-wrap:wrap;font-size:11px;font-weight:600;color:#006e65}.key span+span{color:#b15a23}
+.stats{display:grid;grid-template-columns:1fr 1fr 1fr;background:#eff6f6;padding:9px 12px;gap:6px;border-radius:7px}.stats b{font-size:19px;font-variant-numeric:tabular-nums;display:block}.stats small{font-size:11px}
+.context{font-size:13px;color:#425e70;margin:12px 0 18px}.panel{margin:15px 0}.panel p{margin-top:5px;color:#456175;font-size:13px}
+.scroll{overflow:auto;margin:15px 0 10px}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:13px;text-align:right}
+td,th{padding:10px;border-bottom:1px solid var(--edge)}th{letter-spacing:.4px;background:#eff4f7;color:#426074}th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}td a{display:block}td small{display:block}.num{font-weight:700;background:#f3f9f8}
+.up{color:#00685d}.down{color:#a8541c}details{padding:9px 0;border-bottom:1px solid var(--edge)}summary{cursor:pointer;font-weight:600}#missing{background:#fff0d9;padding:12px;margin-bottom:12px}
+@media(max-width:1050px){#cards{grid-template-columns:1fr}article .heading{min-height:0}.chart{height:250px}article{padding:15px}.intro{padding-top:17px}nav{margin-left:0}}
+@media(max-width:500px){header>div{gap:7px}.panel{padding:12px}.intro .muted{font-size:12px}header b{font-size:16px}.stats{padding:8px}.stats small{font-size:10px}}
+</style><script>__PLOTLY__</script></head>
+<body><header><div><svg viewBox="0 0 34 32" aria-hidden="true"><path fill="none" stroke="#79d8c8" stroke-width="3" d="M1 23L11 12L19 18L32 3"/><path fill="none" stroke="white" stroke-width="3" d="M2 30H32"/></svg>
+<b>Economic research &nbsp; / &nbsp; Summary</b><nav><a href="Indicator_Explorer.html">Explore all indicators →</a><a href="__BOOK__">Workbook ↗</a></nav></div></header>
+<main>
+<div class="row intro"><div><div class="kicker">US equity strategy &nbsp; / &nbsp; Data through __END__</div>
+<h1>Which signals led the next quarter?</h1>
+<p class="muted">Quarter ends since 2017 · Completed outcomes only · Research examples include excluded signals for comparison.</p></div>
+<div class="tabs"><label><input type="checkbox" id="team"> Hide workbook exclusions</label><button class="active" id="time">Quarterly paths</button><button id="dots">Scatter plots</button></div></div>
+<div id="missing" hidden></div>
+<div id="cards"></div>
+<p class="context" id="caption"></p>
+<div class="panel">
+<div class="row"><div><div class="kicker">Research shortlist</div><h2>Do the relationships hold across periods?</h2></div>
+<select id="focus" aria-label="Filter by outcome"><option value="">All outcomes</option><option value="eps">S&amp;P 500 forward EPS</option><option value="pe">S&amp;P 500 forward P/E</option><option value="gdp">US real GDP</option><option value="lei">US LEI</option></select></div>
+<p>Select a signal to open the same transform and outcome in the explorer. The first five numerical columns use the current pull. The final three use the fixed workbook study.</p>
+<div class="scroll"><table><thead><tr><th>Signal &amp; transformation</th><th>Next quarter</th><th>Pairs</th><th>Rank ρ</th><th>2017–21 ρ</th><th>2022+ ρ</th><th>Ex-shock ρ</th><th>Error reduction</th><th>Ex-shock gain</th><th>Adjusted q</th></tr></thead><tbody id="results"></tbody></table></div>
+<p><b>Reading the table</b> &nbsp; Positive rank correlation means higher readings tended to precede higher outcomes. Ex-shock excludes outcomes in 2020–21. A dash means insufficient observations or unavailable evidence. The time splits refer to forecast origins.</p>
+<p id="auditNote"></p>
+</div>
+<div class="panel"><h2>How to use these signals</h2>
+<details open><summary>What the three outcomes measure</summary>
+<p><b>Forward EPS</b> &nbsp; Percentage change over the next three months in S&amp;P 500 blended forward earnings per share. Bloomberg BEST_EPS with the 1BF override rolls the estimate horizon forward. Revisions and the horizon roll both affect the result. Realized company earnings are a separate measure.</p>
+<p><b>Forward P/E</b> &nbsp; Percentage change in the S&amp;P 500 price divided by positive forward EPS. A rising multiple can reflect a higher price or a falling earnings estimate. The same forward EPS estimate is the denominator of the P/E ratio.</p>
+<p><b>US real GDP</b> &nbsp; The next quarter’s advance estimate of real GDP growth, annualized quarter over quarter. The last quarter is excluded until its initial estimate is available. The secondary LEI benchmark compounds three first-reported monthly changes.</p></details>
+<details><summary>Variable names and units</summary>
+<p><b>EPS</b> means earnings per share. <b>P/E</b> is price divided by earnings per share. <b>PCE</b> refers to personal consumption expenditures. Headline PCE inflation includes food and energy, while core PCE inflation excludes both. YoY compares with one year earlier. The PMI is a purchasing managers’ index. A spread measures a difference between yields. One percentage point equals 100 basis points.</p>
+<p>For monthly headline PCE acceleration, subtract the preceding three-month average of annual inflation rates from the latest three-month average. A positive value means inflation picked up on this measure. A negative value can occur even when prices are rising.</p></details>
+<details><summary>How releases, revisions and missing values are handled</summary>
+<p>A macro reading enters on the matched publication day. A daily observation enters at the end of its own date. Each quarter end takes the latest eligible reading, with age limits of 7 days for daily inputs, 14 for weekly, 45 for monthly and 110 for quarterly. Calendar-only links and unverified dates cannot enter this analysis. Estimate histories may be backfilled. All timing is end-of-day.</p></details>
+<details><summary>How to assess a possible lead</summary>
+<p>Start with the direction in both time periods. Check whether removing the 2020–21 outcomes changes it. Next compare forecast error with a model using the target’s own recent momentum. A high rank correlation alone can coexist with worse forecasts. The shortlist is curated from earlier research. It includes counterexamples and requires testing on new data before assigning any factor weight.</p>
+<p>For the extreme-value check in the explorer, select a tail size and compare low and high readings against the middle group. Review the count of separate episodes. A result that changes sign after removing one episode is especially fragile.</p></details>
+</div></main>
+<script>
+const db=__DATA__;
+__COMMON_JS__
+const short={eps:'Forward EPS',pe:'Forward P/E',gdp:'Real GDP',lei:'US LEI'};
+const labels={eps:'S&P 500 forward EPS',pe:'S&P 500 forward P/E',gdp:'US real GDP'};
+const unit={eps:'EPS change %',pe:'P/E change %',gdp:'GDP growth % annualized'};
+const allowed=i=>!$('team').checked||i.a.decision!=='Exclude';
+const url=i=>'Indicator_Explorer.html#'+i.id+'-'+i.target;
+const results=db.ideas.map(i=>{
+ const a=byId[i.id],field=fixed(i.target)?i.target:i.target+'3';
+ const ok=['Release','Daily'].includes(a.cat);
+ const history=transform(a,i.size||1);
+ const paired=ok?asOfQuarters(a,history,i.mode).filter(r=>r.date>='2017-01-01'&&isNum(r.x)&&isNum(r.targets[field])).map(r=>({...r,y:r.targets[field]})):[];
+ return {...i,a,paired,r:corr(paired),ex:corr(paired.filter(r=>!inShock(r.date,3)))};
+});
+if(db.missing.length){
+ $('missing').hidden=false;
+ $('missing').textContent='Unavailable in this pull • '+db.missing.join(', ')+'. Missing inputs or targets can reduce coverage.';
+}
+const hasAudit=results.some(i=>i.audit);
+$('auditNote').textContent=hasAudit?'Fixed study through 16 Dec 2026 • Error reduction measures how much adding the signal reduced mean squared forecast error versus a target-only model. Negative values indicate worse forecasts. Adjusted q accounts for 709 tests. No pair met all association and forecast improvement rules. The shortlist is exploratory.':'The fixed workbook study is unavailable for this date or workbook. Current chart statistics are independent of those tests.';
+function renderTable(){
+ const focus=$('focus').value;
+ $('results').innerHTML=Object.keys(short).flatMap(k=>results.filter(i=>allowed(i)&&i.target===k&&(!focus||focus===k))).map(i=>{
+  const r=i.paired,g=i.audit?.gain,ex=i.audit?.sensitivity;
+  const reduction=v=>'<td class="'+(v>0?'up':v<0?'down':'')+'">'+gainText(v)+'</td>';
+  return '<tr><td><a href="'+url(i)+'">'+esc(i.a.name)+' ↗</a><small>'+signalLabel(i)+' · Workbook decision '+esc(i.a.decision)+'</small></td><td>'+short[i.target]+'</td><td>'+r.length+'</td><td class="num">'+signed(i.r)+'</td><td>'+signed(corr(r.filter(d=>d.date<'2022')) )+'</td><td>'+signed(corr(r.filter(d=>d.date>='2022')))+'</td><td>'+signed(i.ex)+'</td>'+reduction(g)+reduction(ex)+'<td>'+show(i.audit?.q)+'</td></tr>';
+ }).join('')||'<tr><td colspan="10">No shortlisted signals available for this outcome or filter.</td></tr>';
+}
+$('focus').onchange=renderTable;renderTable();
+let featured=[],scatterMode=false;
+const picked={};
+function renderCards(){
+ featured=Object.keys(labels).map(k=>{
+  const list=results.filter(i=>i.target===k&&allowed(i));
+  return list.find(i=>i.id===picked[k])||list.find(i=>i.paired.length>=12)||list[0];
+ });
+$('cards').innerHTML=featured.map((i,j)=>{
+ const target=Object.keys(labels)[j];
+ if(!i)return '<article><h3>'+esc(labels[target])+'</h3><p>No eligible signal under the current filter.</p></article>';
+ const rows=i.paired;
+ const options=results.filter(r=>r.target===target&&allowed(r)).map(r=>'<option value="'+r.id+'"'+(r.id===i.id?' selected':'')+'>'+esc(r.title)+'</option>').join('');
+ const evidence=i.audit?'<p class="audit"><b>Workbook forecast check · 16 Dec 2026</b><br>Mean squared error '+(i.audit.gain>0?'fell ':'rose ')+gainText(Math.abs(i.audit.gain)).replace('+','')+' vs the baseline. Removing 2020–21 outcomes, it '+(i.audit.sensitivity>0?'fell ':'rose ')+gainText(Math.abs(i.audit.sensitivity)).replace('+','')+'. Adjusted q = '+show(i.audit.q)+'.</p>':'';
+ const meaning=!isNum(i.r)||Math.abs(i.r)<.15?describePairs(rows):'Higher '+({level:'readings',acc:'acceleration',change:'changes',growth:'growth',trend:'momentum',mean:'averages'})[i.mode]+' preceded '+(i.r<0?'lower ':'higher ')+({eps:'growth in forward EPS.',pe:'changes in forward P/E.',gdp:'real GDP growth.'})[target];
+ const stats=[['Rank ρ',signed(i.r)],['Ex-shock ρ',signed(i.ex)],['Quarters',rows.length]];
+ const xunit=i.mode==='growth'?'%':i.mode==='acc'&&i.a.unit==='%'?'pp':i.a.unit;
+ const dates=rows.length?originLabel(rows[0].date)+' – '+originLabel(rows.at(-1).date):'No matched outcomes';
+ return '<article><div class="kicker">0'+(j+1)+' &nbsp; / &nbsp; '+esc(labels[target])+'</div><select aria-label="Change signal for '+esc(labels[target])+'" data-topic="'+target+'">'+options+'</select><div class="heading"><h3>'+esc(i.a.name)+'</h3><small>'+signalLabel(i)+' · '+esc(i.a.symbol)+'</small><span class="review">Workbook decision · '+esc(i.a.decision)+' &nbsp; / &nbsp; '+(i.a.cat==='Daily'?'Daily observation':'Actual release')+'</span></div>'+
+ '<div class="stats">'+stats.map(([label,v])=>'<div><small>'+label+'</small><b>'+v+'</b></div>').join('')+'</div>'+
+ '<div class="key"><span>● Signal · '+esc(xunit)+'</span><span>■ Next '+unit[target]+'</span></div><div id="chart'+j+'" class="chart"></div><small>'+dates+' · forecast origins</small>'+
+ '<p class="read">'+meaning+'</p><p>'+esc(i.note)+'</p>'+evidence+'<a href="'+url(i)+'">Inspect '+short[target]+' evidence →</a></article>';
+}).join('');
+ plot(scatterMode);
+}
+$('cards').onchange=e=>{picked[e.target.dataset.topic]=e.target.value;renderCards()};
+$('team').onchange=()=>{renderTable();renderCards()};
+function plot(scatter){
+ scatterMode=scatter;
+ $('dots').classList.toggle('active',scatter);$('time').classList.toggle('active',!scatter);
+ $('caption').textContent=scatter?'Each point represents one quarter end. The horizontal axis shows the signal, the vertical axis shows the outcome over the following quarter. Orange points mark outcomes in 2020–21.':'Top lines show signals at quarter end. Bars show the following quarter’s outcome at the same forecast origin. The scales are separate. Hover to see the date the signal became available. Ex-shock removes outcomes in 2020–21. Units use bp for basis points and pp for percentage points.';
+ featured.forEach((idea,j)=>{
+  if(!idea)return;
+  const rows=idea.paired,x=rows.map(r=>r.x),y=rows.map(r=>r.y),d=rows.map(r=>r.date);
+  const text=rows.map(r=>originLabel(r.date)+'<br>Known on '+r.asOf+'<br>Signal '+fmt(r.x)+'<br>Subsequent outcome '+pct(r.y));
+  const base={text,hovertemplate:'%{text}<extra></extra>'};
+  const axis={nticks:4,gridcolor:'#e5edf0',zerolinecolor:'#aec1ce',automargin:true,tickformat:'.3~g'};
+  const layout={margin:{t:7,l:30,r:12,b:27},font:{family:'Segoe UI, Arial',size:10,color:'#4d687b'},showlegend:false,
+   annotations:rows.length?[]:[{xref:'paper',yref:'paper',x:.5,y:.5,text:'No eligible pairs',showarrow:false}]};
+  let traces;
+  if(scatter){
+   traces=[{...base,x,y,mode:'markers',marker:{size:8,opacity:.8,color:rows.map(r=>inShock(r.date,3)?'#b15a23':'#00756e')}}];
+   layout.xaxis=axis;layout.yaxis={...axis,ticksuffix:'%'};
+  }else{
+   const line=rows.flatMap((r,k)=>k&&month(r.date)-month(rows[k-1].date)>3?[null,r]:[r]);
+   traces=[{...base,x:line.map(r=>r?.date),y:line.map(r=>r?.x),text:line.map(r=>r?text[rows.indexOf(r)]:''),
+    mode:'lines+markers',marker:{size:4},line:{color:'#00756e',width:2}},
+    {...base,x:d,y,yaxis:'y2',type:'bar',marker:{color:'#bc6029'}}];
+   layout.xaxis={type:'date',tickformat:'%Y',nticks:5,showgrid:false,anchor:'y2'};
+   layout.yaxis={...axis,domain:[.55,1]};layout.yaxis2={...axis,domain:[0,.43],ticksuffix:'%'};
+  }
+  Plotly.react('chart'+j,traces,layout,{displayModeBar:false,responsive:true});
+ });
+}
+$('time').onclick=()=>plot(false);$('dots').onclick=()=>plot(true);renderCards();
+</script></body></html>
