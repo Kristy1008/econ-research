@@ -10,7 +10,6 @@ __pycache__/
 *.gz
 *.zip
 *.xlsx
-!Economic_Indicator_Review.xlsx
 ~$*
 *.log
 *.partial
