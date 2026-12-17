@@ -23,7 +23,7 @@ UNITS = {}
 for unit, keys in {
     'USD mn': 'DC Buildings FactoryBuild WALCL WRESBAL',
     'USD bn': 'InfoEquip Software Nonres CICRTOT WageBill Trade TIC',
-    '%': 'RAMPOVER RAMPOPEN RAMPANTH BTOS0700 ChatGPT capex_mom durable_mom orders_mom construction_mom FactoryProd core_cpi_mom core_pce_mom cpi_mom pce_mom PPI cpi_yoy core_cpi_yoy pce_yoy core_pce_yoy CorePPI ImportPx TRUFUSFZ BPPXALLY real_pce_mom RetailEx retail_mom NominalPCE RetailNoAuto REDSWYOY OPENCOUS PersIncome HourlyMoM Saving PayYoY INDDWUSY WGTROVRA UNRATE JTSJOR JTSQUR CIVPART U6RATE LEImom gdp_advance ip_mom TCU 5y_5y_US_inflation_expectations Y2 us_10_yr us_real_yield IG HY CEI USPHTMOM MTIBCHNG MWINCHNG AAIIBULL GDGCAFJP',
+    '%': 'RAMPOVER RAMPOPEN RAMPANTH BTOS0700 capex_mom durable_mom orders_mom construction_mom FactoryProd core_cpi_mom core_pce_mom cpi_mom pce_mom PPI cpi_yoy core_cpi_yoy pce_yoy core_pce_yoy CorePPI ImportPx TRUFUSFZ BPPXALLY real_pce_mom RetailEx retail_mom NominalPCE RetailNoAuto REDSWYOY OPENCOUS PersIncome HourlyMoM Saving PayYoY INDDWUSY WGTROVRA UNRATE JTSJOR JTSQUR CIVPART U6RATE LEImom gdp_advance ip_mom TCU 5y_5y_US_inflation_expectations Y2 us_10_yr us_real_yield IG HY CEI USPHTMOM MTIBCHNG MWINCHNG AAIIBULL GDGCAFJP',
     'cost index': 'ANERACOI',
     'price index': 'SDLLMTK',
     'rental rate': 'SDA100RT SDH100RT SDB200RT',
@@ -50,11 +50,6 @@ for unit, keys in {
     UNITS.update(dict.fromkeys(keys.split(), unit))
 RATES = set('capex_mom durable_mom orders_mom construction_mom FactoryProd core_cpi_mom core_pce_mom cpi_mom pce_mom PPI cpi_yoy core_cpi_yoy pce_yoy core_pce_yoy CorePPI ImportPx TRUFUSFZ BPPXALLY real_pce_mom RetailEx retail_mom NominalPCE RetailNoAuto CICRTOT REDSWYOY OPENCOUS PersIncome HourlyMoM PayYoY INDDWUSY WGTROVRA payroll_change PvtJobs ADP USMMMNCH ADPUWKLY LEImom gdp_advance ip_mom CEI USPHTMOM MTIBCHNG MWINCHNG GDGCAFJP'.split())
 
-# Chatterji et al. (2026), OpenAI Signals v3.0, CC BY 4.0.
-# https://openai.com/signals/data-download/ • US work-related share x 100, month end.
-# Public snapshot through September 2026. These are reference months only.
-CHATGPT = [51.4, 51.7, 47.0, 45.3, 44.2, 41.5, 41.2, 40.6, 39.6, 38.9, 36.5, 34.9, 32.9, 33.1, 35.1, 36.4, 35.1, 32.1, 33.3, 33.9, 34.2, 34.6, 32.0, 31.2, 31.2, 30.5, 33.1]
-
 
 def iso(value):
     return value.strftime('%Y-%m-%d') if isinstance(value, date) else None
@@ -73,7 +68,7 @@ def load_catalog():
     group = ''
     for cells in main.iter_rows(min_row=2, max_col=19):
         r = [cell.value for cell in cells]
-        if not r[1]:
+        if not r[1] or r[2] in (None, "—"):
             continue
         group = r[0] or group
         pair = (r[1], r[2])
@@ -95,7 +90,7 @@ def load_catalog():
         info = comment.text.splitlines() if comment else []
         kind = info[0] if info and r[13] == 'Yes' else 'Unconfirmed'
         catalog[key] = dict(
-            id=key, group=group, name=r[1], symbol=r[2] if key != 'ChatGPT' else 'OpenAI Signals',
+            id=key, group=group, name=r[1], symbol=r[2],
             freq=r[3], initial=r[6], survey=r[7], lei=r[9], ecs=r[10], role=r[10].split(' • ')[0],
             sur=r[11], other=r[12], industry=r[13], kind=kind,
             industryNote=info[1] if len(info) > 1 else 'See workbook.',
@@ -103,9 +98,27 @@ def load_catalog():
             field=e[3], basis=basis, cat=category, origin='Existing' if e[2] == 'Existing' else 'New',
             proof=e[23], test=e[22], hist=hist, caution=h[14], unit=UNITS.get(key, 'index'),
             rate=key in RATES)
-    book.close()
-    if len(catalog) != len(checks):
+    if len(catalog) != sum(ticker not in (None, "—") for _, ticker in checks):
         raise ValueError('Indicator and audit sheets have different series counts.')
+    # Keep non-Bloomberg references at the bottom and outside Desktop requests.
+    if ('US ChatGPT work-related message share', '—') in checks:
+        public = [[iso(month), None, value] for month, _, value in book['Sources and Methods'].values
+                  if isinstance(month, date) and isinstance(value, (float, int))]
+        if public:
+            catalog['ChatGPT'] = dict(
+                id='ChatGPT', group='External reference', name='US ChatGPT work-related message share',
+                symbol='OpenAI Signals', freq='Monthly', initial='N/A', survey='N/A',
+                lei='—', ecs='—', role='—', sur='—', other='—', industry='No', kind='Unconfirmed',
+                industryNote='No employer industry is reported.', timing='Coincident', decision='Benchmark',
+                wsl='—', what='Share of US consumer ChatGPT messages classified as work-related.',
+                why='Tracks the mix of tasks. The share can rise even if total message volume falls.',
+                added7=False, field='Work share', basis='Period', cat='Unverified', origin='External',
+                proof='OpenAI Signals v3.0', test='The Bloomberg audit does not apply.',
+                hist=dict(field='OpenAI Signals', first=public[0][0], last=public[-1][0],
+                          kind='Period', nraw=len(public), firstpub=None),
+                caution='Public monthly snapshot. A Bloomberg equivalent is unconfirmed.',
+                unit='%', rate=False, values=public)
+    book.close()
     return catalog
 
 
@@ -156,14 +169,6 @@ def history(catalog, folder, end, offline=False, refresh=False):
         missing.append(catalog[key]['name'])
 
     for key, meta in catalog.items():
-        if key == 'ChatGPT':
-            dates = pd.date_range('2024-07-31', periods=len(CHATGPT), freq=pd.offsets.MonthEnd())
-            points = [[iso(day), None, v] for day, v in zip(dates, CHATGPT) if iso(day) <= end]
-            if points:
-                values[key] = points
-            else:
-                skip(key, 'No public observations for the requested period.')
-            continue
         label = meta['field']
         signature = [meta['symbol'], label]
         file = cache / (key + '.json.gz')
@@ -236,18 +241,60 @@ def growth(rows, months):
     return [[iso(t), None, float(v)] for t, v in change.items()]
 
 
+def forward_outcomes(values, end):
+    """Outcomes are keyed by decision quarter, never by the predictor's reference month."""
+    last = pd.Timestamp(end)
+    dates = pd.date_range('1900-03-31', last, freq=pd.offsets.QuarterEnd())
+
+    def snapshots(key):
+        s = pd.Series({pd.Timestamp(d): v for d, _, v in values.get(key, [])}, dtype=float)
+        if s.empty:
+            return pd.Series(index=dates, dtype=float)
+        return s.sort_index().reindex(dates, method='ffill', tolerance='7D')
+
+    price, eps = snapshots('SPXprice'), snapshots('SPXeps')
+    series = {'spx': price, 'eps': eps, 'pe': price / eps.where(eps > 0)}
+    targets = pd.DataFrame(index=dates)
+    for label, level in series.items():
+        for q in (1, 2, 4):
+            targets[label + str(3*q)] = 100 * (level.shift(-q) / level.where(level > 0) - 1)
+    for name, key, periods in [('gdp', 'gdp_advance', [3]), ('lei', 'LEImom', [1, 2, 3])]:
+        actual = {pd.Timestamp(d): (pd.Timestamp(pub), v) for d, pub, v in values.get(key, []) if pub}
+        def outcome(cutoff):
+            prints = [actual.get(cutoff + pd.offsets.MonthEnd(i)) for i in periods]
+            if any(p is None or not cutoff < p[0] <= last for p in prints):
+                return None
+            if name == 'gdp':
+                return prints[0][1]
+            return 100 * (math.prod(1 + p[1] / 100 for p in prints) - 1)
+        targets[name] = [outcome(dt) for dt in dates]
+    return [[iso(dt), row.dropna().to_dict()] for dt, row in targets.dropna(how='all').iterrows()]
+
+
 def build(folder, end, offline=False, refresh=False):
     catalog = load_catalog()
-    queries = dict(catalog, SPXeps=dict(symbol='SPX Index', name='Forward EPS', field='BEST_EPS • 1BF'),
+    queries = dict({k: a for k, a in catalog.items() if a['origin'] != 'External'},
+                   SPXprice=dict(symbol='SPX Index', name='S&P 500 price', field='PX_LAST'),
+                   SPXeps=dict(symbol='SPX Index', name='Forward EPS', field='BEST_EPS • 1BF'),
                    SPXtrail=dict(symbol='SPX Index', name='Trailing EPS', field='TRAIL_12M_EPS'))
     values, missing = history(queries, folder, end, offline, refresh)
+    for key, item in catalog.items():
+        if item['origin'] == 'External':
+            public = [row for row in item['values'] if row[0] <= end]
+            if public:
+                values[key] = public
     items = [dict(meta, values=values[key]) for key, meta in catalog.items() if key in values]
-    if not any(a['id'] != 'ChatGPT' for a in items):
+    if not any(a['origin'] != 'External' for a in items):
         raise RuntimeError('No Bloomberg data available. Check login, entitlements and the configured end date.')
     eps = values.get('SPXeps', [])
-    data = dict(items=items, missing=missing, eps=eps, eps3=growth(eps, 3),
+    spx = values.get('SPXprice', [])
+    estimates = {day: v for day, _, v in eps if v > 0}
+    pe = [[day, None, price / estimates[day]] for day, _, price in spx if day in estimates]
+    data = dict(items=items, missing=missing, spx=spx, spx3=growth(spx, 3), pe=pe,
+                outcomes=forward_outcomes(values, end), eps=eps, eps3=growth(eps, 3),
                 forward=growth(eps, 12), trail=growth(values.get('SPXtrail'), 12))
     page = (ROOT / 'explorer.html.in').read_text(encoding='utf8')
+    page = page.replace('__RESEARCH_JS__', (ROOT / 'forward.js').read_text(encoding='utf8'))
     for months in (240, 120, 60, 24, 12, 6):
         start = pd.Timestamp(end) - pd.DateOffset(months=months) + pd.Timedelta(days=1)
         page = page.replace(f'__START{months}__', iso(start))

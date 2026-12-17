@@ -1,5 +1,5 @@
 BLOOMBERG DATA COVERAGE | US EQUITY STRATEGY
-17 December 2026  |  169 indicators for review  |  75 production series
+17 December 2026  |  168 indicators for review  |  75 production series
 
 TEAM REVIEW
 
@@ -29,8 +29,8 @@ The public workbook contains dates and availability without sample values.
 
 Run main.py with Bloomberg Desktop signed in. The first step refreshes
 the configured 75-series Excel and Parquet panel. The second step builds
-data/Indicator_Explorer.html from the larger review list, including the
-fixed public OpenAI series. See README.md for setup and refresh options.
+data/Indicator_Explorer.html from the Bloomberg review list.
+See README.md for setup and refresh options.
 The end date applies to both steps. The chart history can begin before
 the panel start. Keep local caches and generated files private.
 
@@ -280,3 +280,5 @@ https://www.stlouisfed.org/on-the-economy/2026/jan/tracking-ai-contribution-gdp-
 
 [4] OpenRouter | Platform usage, prices and spending
 https://openrouter.ai/state-of-ai
+
+The final row is a separate external comparison from OpenAI Signals, stored in Sources and Methods. The 168 Bloomberg indicators and the production panel exclude this public series.
