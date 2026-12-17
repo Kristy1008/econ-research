@@ -738,8 +738,16 @@ def workbook(path, items, panel, headers):
                         ws.write_blank(i, j, None, value_fmt)
                     else:
                         ws.write_number(i, j, float(value), value_fmt)
-    tmp.replace(path)
-    return len(names)
+    try:
+        tmp.replace(path)
+    except PermissionError:
+        # Excel on Windows locks the target while it is open. Leave it untouched.
+        if not path.exists():
+            raise
+        path = path.with_name(f"{path.stem}_{datetime.now():%Y%m%d_%H%M%S}.xlsx")
+        tmp.replace(path)
+        print(f"Output workbook is locked. Saved this run separately as {path.name}.")
+    return len(names), path
 
 
 PANEL = b"econ_date_panel_v1"
@@ -785,13 +793,13 @@ def export(folder, items, panel):
                                            b"econ_column_ids": json.dumps(column_ids).encode()})
     pq.write_table(table, tmp, compression="zstd")
     excel = folder / "economic_data.xlsx"
-    sheets = workbook(excel, items, panel, headers)
+    sheets, excel = workbook(excel, items, panel, headers)
     tmp.replace(path)
     print(f"{len(panel)} dates, {len(panel.columns) - 1} variables, {sheets} Excel tabs.")
     print(path, excel, sep="\n")
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=CFG)
     parser.add_argument("--output-dir", type=Path)
@@ -800,7 +808,7 @@ def main():
     parser.add_argument("--plan", action="store_true", help="Preview requests without a connection")
     parser.add_argument("--offline", action="store_true", help="Rebuild the selected dates from cache")
     parser.add_argument("--retry-failed", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     config, items = load(args.config)
     start, end = bounds(config, args.start, args.end)
     folder = args.output_dir or (CFG.parent / Path(config["output_dir"]))

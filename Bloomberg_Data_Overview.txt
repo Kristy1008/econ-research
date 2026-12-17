@@ -1,20 +1,20 @@
 BLOOMBERG DATA COVERAGE | US EQUITY STRATEGY
-15 December 2026  |  127 indicators for review  |  75 production series
+17 December 2026  |  169 indicators for review  |  75 production series
 
 TEAM REVIEW
 
 Open Economic_Indicator_Review.xlsx. On the main sheet, E confirms that
-Bloomberg returned numerical history. I gives its first and last economic
+the source returned numerical history. I gives its first and last economic
 periods or observation dates, regardless of release date availability.
 F gives the earliest verified actual release date. Click I for
 the exact dates and gaps on the History and Release Dates worksheet.
 Calendar only means the two-year sample contains indirect report dates.
-No means the tested fields returned no usable evidence. N/A means a
+Unverified means the release date was not confirmed. N/A means a
 discrete economic release does not apply. The earliest date available to
 this Bloomberg account can predate live distribution due to backfilling.
 
-The full search runs from 1 January 1900 through 14 December 2026 and
-includes S&P 500 forward EPS separately. Column G counts initial values
+The Bloomberg review runs from 1 January 1900 through 14 December 2026 and
+includes S&P 500 trailing and forward EPS separately. Column G counts initial values
 among Bloomberg period records dated 15 December 2016 to 14 December 2026.
 It flags records that lack a separately confirmed date. Missing periods
 outside the returned records are excluded. A short series can therefore
@@ -27,19 +27,16 @@ The survey checks do not establish the exact forecast submission cutoff.
 N/A in H means no verified initial release qualified for the ratio.
 The public workbook contains dates and availability without sample values.
 
-Keep the workbook beside dashboard.py or in data/ after downloading it.
-Run dashboard.py with Bloomberg Desktop signed in to build the 127-series
-review through the fixed cutoff. Open data/Indicator_Explorer.html and
-choose Full history to inspect older observations. A release chart begins
-at the first paired event. Raw charts use observation or reference dates.
-Calendar links appear in the workbook only. Local requests are cached in
-data/.cache/explorer_20261214. Keep the data folder private.
+Run main.py with Bloomberg Desktop signed in. The first step refreshes
+the configured 75-series Excel and Parquet panel. The second step builds
+data/Indicator_Explorer.html from the larger review list, including the
+fixed public OpenAI series. See README.md for setup and refresh options.
+The end date applies to both steps. The chart history can begin before
+the panel start. Keep local caches and generated files private.
 
-Run pull_data.py separately for the 75 production series. Edit start_date
-and end_date in config.yml to set this export window. This does not change
-the reviewed snapshot. Both scripts require Python 3.10 or later, Bloomberg
-Desktop with blpapi, pandas, pyarrow and PyYAML. Install XlsxWriter for
-the export and openpyxl and Plotly for the dashboard.
+Column K shows Bloomberg ECSU membership as reviewed on 17 December.
+Column N flags published industry detail. Hover for the type and source.
+An industry flag does not establish a tradable publication timestamp.
 
 JANUARY QUESTION
 
