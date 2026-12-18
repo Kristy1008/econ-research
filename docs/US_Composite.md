@@ -36,7 +36,7 @@ Use one transform per series. ISM new orders moving from 50 to 53 gives +3. A qu
 
 ## Excel calculation path
 
-- **Prints** column E holds the value. G applies the rule in R. I and J use the preceding window for mean and sample SD. K through O calculate z, sign, signed z, smoothing and the capped score.
+- **Prints** keeps the indicator ID and full name in columns A and B. F holds the value. H applies the rule in S. J and K use the preceding window for mean and sample SD. L through P calculate z, sign, signed z, smoothing and the capped score.
 - **Local** contains Python's allocation to each child after availability, inverse volatility and caps. **Summary** links each eligible observation to Prints and uses SUMPRODUCT for groups and subgroups. **Weights** multiplies local shares down the tree. **Impact** multiplies each score by its effective share and applies the inflation sign. Summary B sums the six group impacts.
 - **Change** subtracts consecutive Summary readings. **Acceleration** subtracts consecutive Change readings. Missing comparisons stay blank.
 - Python fixes the eligible dates, windows, local weights, coverage and comparison runs. Use the formulas to audit this snapshot. Rerun Python after changing history or membership. Keep the original row order in Prints when filtering.

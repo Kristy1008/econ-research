@@ -611,7 +611,7 @@ def guide():
         ),
         (
             "Input transform",
-            "Chg = current − previous, including PMI and claims. Pct = current / previous − 1, expressed as a fraction. None = use the reported change directly, including MoM growth and payroll additions. See Prints column R.",
+            "Chg = current − previous, including PMI and claims. Pct = current / previous − 1, expressed as a fraction. None = use the reported change directly, including MoM growth and payroll additions. See Prints column S.",
         ),
         (
             "Standardization",
@@ -813,7 +813,7 @@ def workbook(path, meta, result, first, equal):
                 weights = f"Local!{weight_cols[a]}{n}:{weight_cols[b]}{n}"
                 return f"=SUMPRODUCT({values},{weights})"
             ref = ref_panel[k][n - 5]
-            return f"=Prints!O{ledger_rows[k][ref]}"
+            return f"=Prints!P{ledger_rows[k][ref]}"
         if tab == "Weights":
             parent = kc.PARENT[k]
             path = "" if parent == "Overall" else f"*{weight_cols[parent]}{n}"
@@ -1061,18 +1061,19 @@ def workbook(path, meta, result, first, equal):
 
     def input_formula(k, n):
         if not kc.needs_previous(k):
-            return f"=E{n}"
+            return f"=F{n}"
         if kc.TRANSFORMS[k] == "Pct":
-            return f"=E{n}/F{n}-1"
-        return f"=E{n}-F{n}"
+            return f"=F{n}/G{n}-1"
+        return f"=F{n}-G{n}"
 
     sh = setup(
         "Prints",
         "Release ledger    /    A + B",
-        [16, 16, 18, 17, 13, 13, 13, 10, 14, 14, 13, 10, 13, 13, 13, 35, 16, 28],
-        "Warm-up rows are revised reference values for estimating historical mean and SD only. No scores or dates are assigned to them. R shows the rule for G. Chg = difference. Pct = fractional growth. None = reported change.",
+        [16, 48, 16, 18, 17, 13, 13, 13, 10, 14, 14, 13, 10, 13, 13, 13, 35, 16, 28],
+        "Warm-up rows are revised reference values for estimating historical mean and SD only. No scores or dates are assigned to them. S shows the rule for H. Chg = difference. Pct = fractional growth. None = reported change.",
         [
             "ID",
+            "Name",
             "Reference",
             "Release day",
             "Tier",
@@ -1091,56 +1092,59 @@ def workbook(path, meta, result, first, equal):
             "Warm-up n",
             "Input rule",
         ],
+        nf=2,
     )
     first_row = {}
     last_row = {}
     rr = 4
     for k in [k for k in order if k in result["ledger"]]:
         frame = result["ledger"][k]
+        meta_k = meta["series"][k]
         seed = result["seeds"].get(k, [])
         warm = kc.warm_inputs(k, seed)
         for index, (ref, value) in enumerate(seed):
             sh.write(rr, 0, k, style(1))
-            sh.write(rr, 1, ref, style(4))
-            sh.write(rr, 3, "Warm-up", style(4))
-            sh.write(rr, 4, value, style(4, RAW))
-            sh.write(rr, 15, "Revised history only", style(4))
-            sh.write(rr, 17, kc.TRANSFORMS[k], style(4))
+            sh.write(rr, 1, meta_k["name"], style(1))
+            sh.write(rr, 2, ref, style(4))
+            sh.write(rr, 4, "Warm-up", style(4))
+            sh.write(rr, 5, value, style(4, RAW))
+            sh.write(rr, 16, "Revised history only", style(4))
+            sh.write(rr, 18, kc.TRANSFORMS[k], style(4))
             if index:
-                sh.write_formula(rr, 5, f"=E{rr}", style(4, RAW), seed[index - 1][1])
+                sh.write_formula(rr, 6, f"=F{rr}", style(4, RAW), seed[index - 1][1])
             if ref in warm:
-                sh.write_formula(rr, 6, input_formula(k, rr + 1), style(4, NUM), float(warm[ref]))
+                sh.write_formula(rr, 7, input_formula(k, rr + 1), style(4, NUM), float(warm[ref]))
             rr += 1
         first_row[k] = rr + 1
-        meta_k = meta["series"][k]
         for i, t in enumerate(frame.itertuples()):
             n = rr + 1
             sh.write(rr, 0, k, style(1))
-            for j, v in enumerate([t.reference, t.published, t.tier, t.value], 1):
-                sh.write(rr, j, v, style(4 if t.tier == "B" else 0, RAW if j == 4 else None))
+            sh.write(rr, 1, meta_k["name"], style(1))
+            for j, v in enumerate([t.reference, t.published, t.tier, t.value], 2):
+                sh.write(rr, j, v, style(4 if t.tier == "B" else 0, RAW if j == 5 else None))
             sign = -1 if k in kc.NEGATIVE else 1
-            sh.write(rr, 11, sign, style(1, "0"))
+            sh.write(rr, 12, sign, style(1, "0"))
             note = t.source if t.tier == "B" and t.parent == k else t.parent
             if t.gap:
                 note = "Gap in reference periods"
             if k == "UNRATE" and t.reference.startswith("2025-11"):
                 note = "Sep to Nov 2025, no Oct survey"
-            sh.write(rr, 15, note, style(1))
-            sh.write(rr, 17, kc.TRANSFORMS[k], style(1))
-            sh.write(rr, 16, t.warm_n, style(4 if t.warm_n else 1, "0"))
+            sh.write(rr, 16, note, style(1))
+            sh.write(rr, 18, kc.TRANSFORMS[k], style(1))
+            sh.write(rr, 17, t.warm_n, style(4 if t.warm_n else 1, "0"))
             if i:
-                sh.write_formula(rr, 5, f"=E{n-1}", style(0, RAW), frame.value.iloc[i - 1])
+                sh.write_formula(rr, 6, f"=F{n-1}", style(0, RAW), frame.value.iloc[i - 1])
             if valid(t.signal):
-                sh.write_formula(rr, 6, input_formula(k, n), style(0, NUM), t.signal)
+                sh.write_formula(rr, 7, input_formula(k, n), style(0, NUM), t.signal)
             # Each range includes the last n valid transformed observations.
-            rg = f"G{n-t.history_rows}:G{n-1}"
+            rg = f"H{n-t.history_rows}:H{n-1}"
             if t.n:
-                sh.write_formula(rr, 7, "=COUNT(" + rg + ")", style(1, "0"), t.n)
+                sh.write_formula(rr, 8, "=COUNT(" + rg + ")", style(1, "0"), t.n)
             else:
-                sh.write(rr, 7, 0, style(1, "0"))
+                sh.write(rr, 8, 0, style(1, "0"))
             if valid(t.sd):
-                sh.write_formula(rr, 8, "=AVERAGE(" + rg + ")", style(0, NUM), t.mean)
-                sh.write_formula(rr, 9, "=STDEV(" + rg + ")", style(0, NUM), t.sd)
+                sh.write_formula(rr, 9, "=AVERAGE(" + rg + ")", style(0, NUM), t.mean)
+                sh.write_formula(rr, 10, "=STDEV(" + rg + ")", style(0, NUM), t.sd)
             if valid(t.z):
                 slots = (
                     4 * result["smooth"]
@@ -1149,15 +1153,15 @@ def workbook(path, meta, result, first, equal):
                 )
                 a = max(first_row[k], n - slots + 1)
                 for j, formula, v in [
-                    (10, f"=(G{n}-I{n})/J{n}", t.z),
-                    (12, f"=K{n}*L{n}", t.signed),
-                    (13, f"=AVERAGE(M{a}:M{n})", t.smooth),
-                    (14, f'=MEDIAN(-{result["cap"]},N{n},{result["cap"]})', t.score),
+                    (11, f"=(H{n}-J{n})/K{n}", t.z),
+                    (13, f"=L{n}*M{n}", t.signed),
+                    (14, f"=AVERAGE(N{a}:N{n})", t.smooth),
+                    (15, f'=MEDIAN(-{result["cap"]},O{n},{result["cap"]})', t.score),
                 ]:
-                    sh.write_formula(rr, j, formula, style(2 if j == 14 else 0, NUM), v)
+                    sh.write_formula(rr, j, formula, style(2 if j == 15 else 0, NUM), v)
             rr += 1
         last_row[k] = rr
-    sh.autofilter(3, 0, rr - 1, 17)
+    sh.autofilter(3, 0, rr - 1, 18)
     sh = setup(
         "Tree",
         "Attribution    /    overall to individual",
@@ -1212,7 +1216,7 @@ def workbook(path, meta, result, first, equal):
                 sh.write_blank(row, c, None, style(b, form))
 
         if level == 3:
-            expr = f"Prints!O{last_row[k]}" if k in last_row else ""
+            expr = f"Prints!P{last_row[k]}" if k in last_row else ""
         else:
             children = group if level == 0 else kc.TREE[k] if level == 1 else kc.MEMBERS[k]
             expr = "SUM(" + ",".join("M" + str(idx[ch]) for ch in children) + ")"
