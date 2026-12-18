@@ -49,7 +49,7 @@ tr.chosen td{background:#e1f4ef;color:#00645f;font-weight:bold}
 <main><aside><div class="filters">
 <div class="row spread"><b id="count"></b><button id="clear">Reset filters</button></div>
 <input type="search" id="search" placeholder="Search name, ticker or index" aria-label="Search indicators">
-<select id="source" aria-label="Bloomberg monitor"><option value="">All research lists</option><option value="ecs">ECSU · composite and sectors</option><option value="members">ECSU · release measures</option><option value="ws">WSL 469 · matched tickers</option><option value="extra">WSL 469 · additional series</option><option value="ai">AI adoption, usage and cost</option></select>
+<select id="source" aria-label="Bloomberg monitor"><option value="">All research lists</option><option value="survey">Survey Data · all surveys</option><option value="pmi">PMI · headlines and components</option><option value="ecs">ECSU · composite and sectors</option><option value="members">ECSU · release measures</option><option value="ws">WSL 469 · matched tickers</option><option value="extra">WSL 469 · additional series</option><option value="ai">AI adoption, usage and cost</option></select>
 <select id="group" aria-label="Economic group"><option value="">All groups</option></select>
 <select id="industry" aria-label="Industry breakdown">
 <option value="">All industry breakdowns</option><option value="Yes">Yes · industry detail available</option>
@@ -156,9 +156,9 @@ function filter(reset=false){
  const q=$('search').value.toLowerCase().trim().split(/\s+/),f=$('quality').value;
  const src=$('source').value;
  const industry=$('industry').value;
- filtered=items.filter(a=>(!industry||a.industry===industry||a.kind===industry)&&(!src||(src==='ecs'&&['Composite','Sector'].includes(a.role))||(src==='members'&&a.role==='Yes')||(src==='ws'&&a.wsl!=='—')||(src==='extra'&&a.wsl!=='—'&&a.added7)||(src==='ai'&&a.group==='AI Activity'&&a.hist.field!=='ACTUAL_RELEASE'&&['RAMPOVER','RAMPOPEN','RAMPANTH','BTOS0700','ANERATDI','ANERACOI','SDLLMTK','SDA100RT','SDH100RT','SDB200RT','ISPPDR48'].includes(a.id)))&&(!f||f===a.cat||(f==='missing'&&['Calendar','Unverified'].includes(a.cat)))&&
+ filtered=items.filter(a=>(!industry||a.industry===industry||a.kind===industry)&&(!src||(src==='survey'&&a.surveyFamily)||(src==='pmi'&&a.surveyFamily?.startsWith('PMI'))||(src==='ecs'&&['Composite','Sector'].includes(a.role))||(src==='members'&&a.role==='Yes')||(src==='ws'&&a.wsl!=='—')||(src==='extra'&&a.wsl!=='—'&&a.added7)||(src==='ai'&&a.group==='AI Activity'&&a.hist.field!=='ACTUAL_RELEASE'&&['RAMPOVER','RAMPOPEN','RAMPANTH','BTOS0700','ANERATDI','ANERACOI','SDLLMTK','SDA100RT','SDH100RT','SDB200RT','ISPPDR48'].includes(a.id)))&&(!f||f===a.cat||(f==='missing'&&['Calendar','Unverified'].includes(a.cat)))&&
  ['group','origin'].every(k=>!$(k).value||$(k).value===a[k])&&(!$('cycle').value||$('cycle').value===a.timing)&&
- q.every(w=>[a.name,a.id,a.symbol,a.industryNote,a.lei,a.sur,a.other,a.group,a.ecs,a.wsl,a.what,a.why].join(' ').toLowerCase().includes(w)));
+ q.every(w=>[a.name,a.id,a.symbol,a.surveyFamily,a.industryNote,a.lei,a.sur,a.other,a.group,a.ecs,a.wsl,a.what,a.why].join(' ').toLowerCase().includes(w)));
  $('count').textContent=filtered.length+' of '+items.length+' indicators';
  $('panel').hidden=!filtered.length;$('empty').hidden=!!filtered.length;
  let last=null;
@@ -183,13 +183,13 @@ function choose(a,scroll=true){
  if(on&&scroll){const p=$('list');p.scrollTop+=b.getBoundingClientRect().top-p.getBoundingClientRect().top-p.clientHeight*.32}}
  const i=filtered.indexOf(a);$('position').textContent=(i+1)+' / '+filtered.length;
  $('prev').disabled=i===0;$('next').disabled=i===filtered.length-1;
- $('crumb').textContent=a.group+'   /   '+(a.origin==='New'?'Additional candidate':a.origin==='External'?'OpenAI Signals':'Original coverage');
+ $('crumb').textContent=a.group+'   /   '+(a.surveyFamily?a.surveyFamily+'   /   ':'')+(a.origin==='New'?'Additional candidate':a.origin==='External'?'OpenAI Signals':'Original coverage');
  $('title').textContent=a.name;$('info').innerHTML='<b>What it measures</b> &nbsp; '+esc(a.what)+'<br><b>Why it matters</b> &nbsp; '+esc(a.why);
  $('meta').innerHTML='<span class="tag">'+'US cycle timing · '+esc(a.timing)+'</span><span class="muted">'+esc([a.publisher||'External reference',a.symbol,a.freq+(a.freq==='Intraday'?' · sampled daily':''),a.field,'Workbook decision · '+a.decision].join('   /   '))+'</span>';
  if(a.industry==='Yes')$('meta').innerHTML+='<span class="tag">Industry · '+esc(a.kind)+'</span>';
  if(a.role!=='—')$('meta').innerHTML+='<span class="tag source">ECSU · '+esc(a.ecs)+'</span>';
  if(a.wsl!=='—')$('meta').innerHTML+='<span class="tag source">WSL 469 · '+esc(a.wsl)+'</span>';
- $('membership').innerHTML=[['Industry detail',a.industry+' · '+a.kind],['Reason',a.industryNote],['ECSU · US',a.ecs],['WSL 469',a.wsl],['LEI / CEI',a.lei],['Other surprise research',a.sur],['Other indicators',a.other],['Evidence',a.proof]].map(([t,v])=>'<dt>'+t+'</dt><dd>'+esc(v)+'</dd>').join('');
+ $('membership').innerHTML=[['Survey Data',a.surveyFamily||'—'],['Industry detail',a.industry+' · '+a.kind],['Reason',a.industryNote],['ECSU · US',a.ecs],['WSL 469',a.wsl],['LEI / CEI',a.lei],['Other surprise research',a.sur],['Other indicators',a.other],['Evidence',a.proof]].map(([t,v])=>'<dt>'+t+'</dt><dd>'+esc(v)+'</dd>').join('');
  const options=a.basis==='Daily'?[['observation','Observation date']]:a.basis==='Period'?[['period','Reference period']]:[['release','Actual release'],['period','Reference period']];
  $('basis').replaceChildren(...options.map(([v,l])=>new Option(l,v)));
  $('basis').disabled=options.length<2;

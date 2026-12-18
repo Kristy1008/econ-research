@@ -165,10 +165,14 @@ def load_catalog():
     ranges = {(r[0], r[1]): r for r in list(coverage.values)[3:]}
     catalog = {}
     group = ''
-    for cells in main.iter_rows(min_row=2, max_col=20):
+    for cells in main.iter_rows(min_row=2, max_col=22):
         r = [cell.value for cell in cells]
-        if not r[1] or r[2] in (None, "—"):
+        if not any(r[:3]):
             continue
+        if r[1]=='US ChatGPT work-related message share' and r[2]=='—':
+            continue
+        if not r[1] or r[2] in (None, "—"):
+            raise ValueError(f'Incomplete indicator name or ticker on review row {cells[0].row}')
         group = r[0] or group
         pair = (r[1], r[2])
         if pair not in checks or pair not in ranges:
@@ -189,7 +193,7 @@ def load_catalog():
         info = comment.text.splitlines() if comment else []
         kind = info[0] if info and r[13] == 'Yes' else 'Unconfirmed'
         catalog[key] = dict(
-            id=key, group=group, name=r[1], symbol=r[2],
+            id=key, group=group, name=r[1], symbol=r[2],surveyFamily=r[21] or '',
             freq=r[3], initial=r[6], survey=r[7], lei=r[9], ecs=r[10], role=r[10].split(' • ')[0],
             sur=r[11], other=r[12], industry=r[13], kind=kind,
             industryNote=info[1] if len(info) > 1 else 'See workbook.',
@@ -205,7 +209,7 @@ def load_catalog():
                   if isinstance(month, date) and isinstance(value, (float, int))]
         if public:
             catalog['ChatGPT'] = dict(
-                id='ChatGPT', group='External reference', name='US ChatGPT work-related message share',
+                id='ChatGPT', group='External reference', surveyFamily='', name='US ChatGPT work-related message share',
                 symbol='OpenAI Signals', freq='Monthly', initial='N/A', survey='N/A',
                 lei='—', ecs='—', role='—', sur='—', other='—', industry='No', kind='Unconfirmed',
                 industryNote='No employer industry is reported.', timing='Coincident', decision='Benchmark',
@@ -217,6 +221,14 @@ def load_catalog():
                           kind='Period', nraw=len(public), firstpub=None),
                 caution='Public monthly snapshot. A Bloomberg equivalent is unconfirmed.',
                 unit='%', rate=False, values=public)
+    # The full pull follows the review sheet, independent of the Include flag.
+    reviewed=[row[1] for row in list(main.values)[1:] if row[1]]
+    if Counter(reviewed)!=Counter(i['name'] for i in catalog.values()):
+        raise ValueError('Every review row requires a Bloomberg field or an explicit external series.')
+    for row in book['Stage 1 Selection'].iter_rows(min_row=5,values_only=True):
+        if row[0] and row[0] not in ('real_income_proxy','real_wage_proxy'):
+            if row[0] not in catalog or row[10]!=catalog[row[0]]['symbol']:
+                raise ValueError(f'Check the selection against the full review sheet for {row[0]}.')
     book.close()
     return catalog
 
@@ -232,6 +244,178 @@ def keyed(rows, field):
     return values
 
 
+# Multi-period initial reports confirmed in the agency archive (see docs/Stage1.md).
+# No date is manufactured here. Each member must supply this date via ECO_RELEASE_DT.
+BULLETINS = {
+    '2025-12-23': (('ip_mom',), ('2025-10', '2025-11')),
+    '2026-01-21': (('construction_mom',), ('2025-09', '2025-10')),
+    '2026-02-27': (('construction_mom',), ('2025-11', '2025-12')),
+    '2026-05-07': (('construction_mom',), ('2026-02', '2026-03')),
+    '2025-12-16': (('payroll_change', 'HourlyMoM', 'AWHAETP', 'PvtJobs', 'USMMMNCH'),
+                   ('2025-10', '2025-11')),
+    '2026-01-22': (('core_pce_mom', 'pce_mom', 'real_pce_mom', 'PersIncome',
+                    'pce_yoy', 'core_pce_yoy', 'NominalPCE'), ('2025-10', '2025-11')),
+    '2019-03-01': (('PersIncome',), ('2018-12', '2019-01')),
+    '2019-04-29': (('core_pce_mom', 'pce_mom', 'real_pce_mom', 'pce_yoy',
+                    'core_pce_yoy', 'NominalPCE'), ('2019-02', '2019-03')),
+    '2013-12-18': (('HOUST',), ('2013-09', '2013-10', '2013-11')),
+    '2026-01-09': (('HOUST',), ('2025-09', '2025-10')),
+    '2026-02-18': (('HOUST',), ('2025-11', '2025-12')),
+    '2026-04-29': (('HOUST',), ('2026-02', '2026-03')),
+    '2025-11-20': (('ICSA',), tuple(str(day.date()) for day in pd.date_range(
+        '2025-09-26', '2025-11-14', freq='7D'))),
+}
+# These conservative floors are within the verified parent history. Do not use a
+# proxy after first-print coverage starts, including gaps inside the A history.
+BRIDGES = {
+    'ism_orders': ('ism_manufacturing_pmi', '1996-10', '2016-01'),
+    'ConsumerExp': ('CONF', '1997-02', '2017-01'),
+    'real_pce_mom': ('core_pce_mom', '2005-05', '2015-02'),
+}
+
+# First regular monthly release using the matching published detail, not the
+# start of backfilled PX_LAST history. See docs/Stage1.md for archive links.
+AI_INPUTS = {
+    'Chips': ('ip_mom', '2015-07', 'IPCUSOES Index'),
+    'Computers': ('ip_mom', '2002-11', 'IPNECOMP Index'),
+    'DC': ('construction_mom', '2024-05', 'CNSTPRDA Index'),
+}
+
+
+def joint_members(key, pub):
+    if key == 'LEImom':
+        return set(JOINT.get(pub, ()))
+    names, periods = BULLETINS.get(pub, ((), ()))
+    return set(periods) if key in names else set()
+
+
+def event_rows(catalog, values, end):
+    """Keep separate rows for every period. A is authoritative on overlaps."""
+    rows = []
+    for key, item in catalog.items():
+        if item['cat'] != 'Release':
+            continue
+        used = set()
+        for ref, pub, value in values.get(key, []):
+            if not pub or pub > end:
+                continue
+            if ref in used:
+                raise ValueError(f'Duplicate matched print for {key} {ref}')
+            used.add(ref)
+            source = 'Matched ACTUAL_RELEASE'
+            if key == 'capex_mom' and ref < '2015-10':
+                source = 'Default ACTUAL_RELEASE + durable advance date'
+            if joint_members(key, pub):
+                source = 'Joint bulletin + ACTUAL_RELEASE'
+            rows.append([key, ref, pub, value, 'A', source, key])
+        if key not in BRIDGES:
+            continue
+        parent, floor, stop = BRIDGES[key]
+        parents = {ref[:7]: pub for ref, pub, _ in values.get(parent, []) if pub and pub <= end}
+        for ref, _, value in values.get('raw_' + key, []):
+            period = ref[:7]
+            if floor <= period < stop and ref not in used and period in parents:
+                rows.append([key, ref, parents[period], value, 'B', 'Revised PX_LAST + parent date', parent])
+    for key, (parent, floor, ticker) in AI_INPUTS.items():
+        if catalog[key]['symbol'] != ticker or catalog[key]['field'] != 'PX_LAST':
+            raise ValueError(f'Review the published detail for {key} before changing its source.')
+        dates = {ref[:7]: day for ref, day, _ in values.get(parent, []) if day and day <= end}
+        for ref, _, value in values.get(key, []):
+            month = ref[:7]
+            if month >= floor and month in dates:
+                rows.append([key, ref, dates[month], value, 'B', 'Revised PX_LAST + parent date', parent])
+    frame = pd.DataFrame(rows, columns=['id', 'reference', 'published', 'value', 'tier', 'source', 'parent'])
+    # Both legs are first prints. A real measure is available only when both are public.
+    for new, nominal, price in [('real_income_proxy','PersIncome','pce_mom'),
+                                 ('real_wage_proxy','HourlyMoM','cpi_mom')]:
+        def leg(k):
+            return frame[(frame.id == k) & (frame.tier == 'A')].set_index('reference')
+        pairs = leg(nominal).join(leg(price).add_suffix('_price'), how='inner', validate='one_to_one')
+        if new == 'real_income_proxy':
+            pairs = pairs[pairs.published == pairs.published_price]
+        extra = pd.DataFrame(dict(id=new, reference=pairs.index,
+                 published=pairs[['published','published_price']].max(axis=1).values,
+                 value=(pairs.value-pairs.value_price).round(8).values, tier='A-derived',
+                 source='MoM difference in percentage points', parent=nominal+' - '+price))
+        frame = pd.concat([frame, extra], ignore_index=True)
+    if frame.duplicated(['id', 'reference']).any() or (frame.published > end).any():
+        raise ValueError('Event grid contains duplicates or dates beyond the cutoff')
+    return frame.sort_values(['id', 'reference']).reset_index(drop=True)
+
+
+def patch_legacy(catalog, values, folder, end, offline):
+    """Old caches rejected all duplicate event dates. Repair only affected slices."""
+    cache = folder / '.cache' / 'explorer'
+    requests = []
+    for pub, (names, refs) in BULLETINS.items():
+        if pub > end:
+            continue
+        for k in names:
+            if k not in values:
+                continue
+            have = {r[:len(refs[0])] for r, d, _ in values[k] if d == pub}
+            if set(refs) - have:
+                requests.append((k, pub, refs))
+    if not requests or offline:
+        return
+    with Desktop() as api:
+        for key, pub, refs in requests:
+            t = catalog[key]['symbol']
+            start = min(refs)[:7] + '-01'
+            stop = str((pd.Timestamp(max(refs)[:7] + '-01') + pd.offsets.MonthEnd()).date())
+            raw, er = api.fetch([t], ['ACTUAL_RELEASE', 'ECO_RELEASE_DT'], {}, start, stop)
+            bydate, er2 = api.fetch([t], ['ACTUAL_RELEASE'], {'RELEASE_DATE_OVERRIDE': 1}, pub, pub)
+            if er or er2:
+                print('Check joint release', key, pub, er, er2)
+                continue
+            events = releases(key, keyed(raw[t], 'ACTUAL_RELEASE'),
+                              keyed(bydate[t], 'ACTUAL_RELEASE'), end)
+            repair = [row for row in events if row[1] == pub]
+            if len(repair) != len(refs):
+                print('Joint release not fully resolved', key, pub)
+                continue
+            # Reuse the complete file even for a historical end date.
+            file = cache / (key + '.json.gz')
+            with gzip.open(file, 'rt', encoding='utf8') as stream:
+                saved = json.load(stream)
+            merged = {r[0]: r for r in saved['records']}
+            merged.update({r[0]: r for r in repair})
+            saved['records'] = [merged[k] for k in sorted(merged)]
+            tmp = file.with_suffix('.partial')
+            with gzip.open(tmp, 'wt', encoding='utf8') as stream:
+                json.dump(saved, stream)
+            tmp.replace(file)
+            values[key] = [r for r in saved['records'] if r[1] <= end]
+
+
+def early_capex(catalog, values, folder, end, offline, refresh):
+    # Later default releases can be revised full reports. Only extend BEFORE
+    # the fixed start of P coverage, on matching advance durable-goods dates.
+    cache = folder / '.cache' / 'explorer' / 'capex_advance_2010_15.json'
+    tickers = [catalog[k]['symbol'] for k in ('capex_mom','durable_mom')]
+    saved = json.loads(cache.read_text()) if cache.exists() else {}
+    if not offline and (refresh or saved.get('tickers') != tickers or not saved.get('records')):
+        with Desktop() as api:
+            raw, err = api.fetch(tickers, ['ACTUAL_RELEASE','ECO_RELEASE_DT'], {},
+                                 '2010-06-01', '2015-09-30')
+            checks, err2 = api.fetch(tickers, ['ACTUAL_RELEASE'], {'RELEASE_DATE_OVERRIDE':'1'},
+                                     '2010-06-01', '2015-11-24')
+        if not err and not err2:
+            cap, durable = [releases('advance', keyed(raw[t], 'ACTUAL_RELEASE'),
+                                      keyed(checks[t], 'ACTUAL_RELEASE'), '2015-11-24')
+                            for t in tickers]
+            allowed = {(r, d) for r, d, _ in durable}
+            saved = dict(tickers=tickers, records=[v for v in cap if tuple(v[:2]) in allowed])
+            cache.write_text(json.dumps(saved))
+    if saved.get('tickers') != tickers:
+        print('Early capital goods extension unavailable.')
+        return
+    combined = {r[0]: r for r in saved['records'] if r[0] < '2015-10' and r[1] <= end}
+    combined.update({r[0]: r for r in values.get('capex_mom', [])})
+    values['capex_mom'] = [combined[k] for k in sorted(combined)]
+
+
+
 def releases(key, periods, events, end):
     linked = {}
     for ref, entry in periods.items():
@@ -244,14 +428,25 @@ def releases(key, periods, events, end):
             if pub <= end:
                 linked[ref] = pub
     counts = Counter(linked.values())
+    approved = set()
+    for pub, count in counts.items():
+        required = joint_members(key, pub)
+        if not required or len(required) != count:
+            continue
+        members = sorted(r for r, day in linked.items() if day == pub)
+        if {r[:len(next(iter(required)))] for r in members} != required:
+            continue
+        v = events.get(pub, {}).get('ACTUAL_RELEASE')
+        if key == 'LEImom' or (v is not None and math.isclose(
+                v, periods[members[-1]]['ACTUAL_RELEASE'], abs_tol=1e-9)):
+            approved.add(pub)
     result = []
     for ref, pub in sorted(linked.items()):
         value = periods[ref]['ACTUAL_RELEASE']
         other = events.get(pub, {}).get('ACTUAL_RELEASE')
         dual = counts[pub] == 1 and other is not None and math.isclose(
             value, other, rel_tol=1e-8, abs_tol=1e-9)
-        joint = key == 'LEImom' and counts[pub] == 2 and ref[:7] in JOINT.get(pub, set())
-        if dual or joint:
+        if dual or pub in approved:
             result.append([ref, pub, value])
     return result
 
@@ -285,7 +480,10 @@ def history(catalog, folder, end, offline=False, refresh=False):
                     continue
                 # Keep enough overlap for revisions and late reports.
                 start = (date.fromisoformat(saved['end']) - timedelta(days=366)).isoformat()
-                carry = [r for r in saved['records'] if (r[1] or r[0]) < start]
+                # The release-date query and reference-period query use different clocks.
+                # Keep anything outside either refresh window. A delayed release can
+                # have an older reference period and still be inside the date window.
+                carry = [r for r in saved['records'] if min(r[0], r[1] or r[0]) < start]
         if offline:
             skip(key, 'Missing cache or requested end date exceeds saved history.')
             continue
@@ -319,7 +517,7 @@ def history(catalog, folder, end, offline=False, refresh=False):
                             new = releases(key, parts, keyed(checks.get(ticker, []), field), end)
                         else:
                             new = [[dt, None, row[field]] for dt, row in sorted(parts.items()) if dt <= end]
-                        if not new:
+                        if not new and not carry:
                             skip(key, 'No eligible history in Bloomberg response.')
                             continue
                         joined = {r[0]: r for r in carry}
@@ -333,18 +531,43 @@ def history(catalog, folder, end, offline=False, refresh=False):
     return values, missing
 
 
+BENCHMARKS = {
+    'SPXprice': dict(symbol='SPX Index', name='S&P 500 price', field='PX_LAST'),
+    'SPXeps': dict(symbol='SPX Index', name='Forward EPS', field='BEST_EPS • 1BF'),
+    'SPXtrail': dict(symbol='SPX Index', name='Trailing EPS', field='TRAIL_12M_EPS')
+}
+
+
 def load_inputs(folder, end, offline, refresh):
     catalog = load_catalog()
-    queries = dict({k: a for k, a in catalog.items() if a['origin'] != 'External'},
-                   SPXprice=dict(symbol='SPX Index', name='S&P 500 price', field='PX_LAST'),
-                   SPXeps=dict(symbol='SPX Index', name='Forward EPS', field='BEST_EPS • 1BF'),
-                   SPXtrail=dict(symbol='SPX Index', name='Trailing EPS', field='TRAIL_12M_EPS'))
+    queries = {k: a for k, a in catalog.items() if a['origin'] != 'External'}
+    queries.update(BENCHMARKS)
     queries.update({'raw_' + k: dict(v, field='PX_LAST') for k, v in catalog.items() if v['cat'] == 'Release'})
     values, missing = history(queries, folder, end, offline, refresh)
     for key, item in catalog.items():
         if item['origin'] == 'External':
             values[key] = [r for r in item['values'] if r[0] <= end]
+    patch_legacy(catalog, values, folder, end, offline)
+    early_capex(catalog, values, folder, end, offline, refresh)
     return catalog, values, missing
+
+
+def pull_coverage(catalog, values, start, end):
+    """Count distinct workbook inputs, including different fields on the same security."""
+    records=[]
+    for key,item in {**catalog, **BENCHMARKS}.items():
+        release=item.get('cat')=='Release'
+        raw=values.get('raw_'+key if release else key, [])
+        history=[ref for ref,_,_ in raw if start<=ref<=end]
+        dated=values.get(key,[]) if release else []
+        records.append(dict(ID=key,Indicator=item['name'],Ticker=item['symbol'],
+            Series='Benchmark' if key in BENCHMARKS else 'External snapshot' if item['origin']=='External' else 'Bloomberg',
+            Field='PX_LAST' if release else item['field'],SurveyFamily=item.get('surveyFamily',''),
+            Observations=len(history),First=min(history,default=None),Last=max(history,default=None),
+            ReleaseField=item['field'] if release else None,
+            MatchedReleases=sum(start<=day<=end for _,day,_ in dated) if release else None))
+    return pd.DataFrame(records)
+
 
 def wide(catalog, values, start, end, dated):
     columns = {}
@@ -377,7 +600,7 @@ def export(folder, stem, frame, catalog):
     groups = defaultdict(list)
     for item in catalog.values():
         if item['name'] in frame:
-            groups[item['group']].append(item['name'])
+            groups['Survey Data' if item['surveyFamily'] else item['group']].append(item['name'])
     with xlsxwriter.Workbook(str(tmp), {'constant_memory': True}) as wb:
         header = wb.add_format({'bold': True, 'bg_color': '#163449', 'font_color': 'white',
                                 'text_wrap': True, 'valign': 'vcenter', 'align': 'center'})
@@ -433,10 +656,14 @@ def main():
     start, end = bounds(config)
     folder = ROOT / config['output_dir']
     catalog, values, missing = load_inputs(folder, end, args.offline, args.refresh)
-    if not any(values.get('raw_'+k) for k in catalog if catalog[k]['cat']=='Release'):
-        raise SystemExit('Raw histories are missing. Run pull_data.py online.')
-    if not any(values.get(k) for k in catalog if catalog[k]['cat'] == 'Release'):
-        raise SystemExit('No matched releases. Check Desktop access, cache and end date.')
+    required=set(catalog)|set(BENCHMARKS)|{'raw_'+k for k,a in catalog.items() if a['cat']=='Release'}
+    absent=sorted(k for k in required if not values.get(k))
+    if missing or absent:
+        raise SystemExit('Incomplete pull. Previous exports retained. Check the Bloomberg session, '
+                         'entitlements and cache for '+', '.join(absent or missing))
+    coverage=pull_coverage(catalog,values,start,end)
+    print('Full pull by source',coverage.Series.value_counts().to_dict())
+    print('Series with observations in the export window:',int(coverage.Observations.gt(0).sum()),'of',len(coverage))
     for stem, dated in [('all_indicators', False), ('economic_data', True)]:
         panel = wide(catalog, values, start, end, dated)
         if panel.empty:
@@ -444,6 +671,9 @@ def main():
         export(folder, stem, panel, catalog)
         for col in panel.columns[panel.isna().all()]:
             print(f'Empty in {stem} • {col}')
+    events = event_rows(catalog, values, end)
+    events.to_parquet(folder / 'release_events.parquet', index=False)
+    print('Release events by tier', events.tier.value_counts().to_dict())
     manifest = folder / '.cache' / 'run.json'
     from uuid import uuid4
     run = dict(end=end, start=start, token=uuid4().hex, missing=missing,
