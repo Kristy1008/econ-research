@@ -550,7 +550,7 @@ def guide():
         ),
         (
             "Reproduction",
-            "Run pullPY.py to update data, then main.py to compute both reports. Parameters and membership are in main.py and key_calculations.py. This workbook records the run. Prints feeds Summary, Change, Acceleration and Impact. Local weights, eligible cells and alternative runs are fixed by Python. Rerun for a different basket.",
+            "Run pull_data.py to update data, then main.py to compute both reports. Parameters and membership are in main.py and key_calculations.py. This workbook records the run. Prints feeds Summary, Change, Acceleration and Impact. Local weights, eligible cells and alternative runs are fixed by Python. Rerun for a different basket.",
         ),
         (
             "Saving source",

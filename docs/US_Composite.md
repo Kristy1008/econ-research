@@ -2,10 +2,11 @@
 
 Use Python 3.12 on Windows, install requirements.txt and Bloomberg's Python SDK in the IDE interpreter, and sign in to Bloomberg Desktop. Keep the files together. A local browser and Excel can open the reports without a Bloomberg session.
 
-1. Run pullPY.py. It reads the review workbook when present, otherwise review_catalog.json supplies the same Bloomberg definitions. It uses the existing pull_data.py adapter. Every Bloomberg row is requested or read from cache regardless of selection. The external ChatGPT series is excluded. Saved histories are reused. The cutoff defaults to the prior weekday and config.yml controls the date range. To replace same-day cached observations explicitly use python pullPY.py --refresh.
+1. Run pull_data.py. It reads the Bloomberg definitions from Economic_Indicator_Review.xlsx. Every Bloomberg row is requested or read from cache regardless of selection. The external ChatGPT series is excluded. Saved histories are reused. The cutoff defaults to the prior weekday and config.yml controls the date range. To replace same-day cached observations explicitly use python pull_data.py --refresh.
 2. Run or debug main.py. It reads the last completed local bundle and never connects to Bloomberg. It creates US_Composite.html and US_Composite.xlsx next to main.py. If a report is open and locked, main.py saves a timestamped copy and prints its path.
-3. In Excel, open Summary. Column A contains actual as-of dates. B is Overall, C is Overall ex AI, D through I show the six groups and J through U show the 12 subgroups. The 32 selected indicators follow in basket order. Other series appear last for comparison. Click an underlined heading for the two charts or open Tree for the weights. Change and Acceleration match the Summary columns. These tabs contain Excel formulas with saved results. Weights and Impact show allocations at each depth. A only excludes revised B history, and Equal changes the bottom-level weight rule.
-4. In the HTML Overview, select a group, a subgroup and an indicator. The left plot shows the score and an optional comparison. The right plot shows the monthly change as a line and acceleration as bars. The same controls work at all four levels. Use Other series to inspect additional readings. Basket editor updates Overview and Attribution immediately. The header shows how many selections differ from the default basket. Reloading the HTML or choosing Reset restores the defaults. The Excel snapshot stays unchanged.
+3. Run dashboard.py to compare the saved scores and market series in data/Indicator_Explorer.html.
+4. In Excel, open Summary. Column A contains actual as-of dates. B is Overall, C is Overall ex AI, D through I show the six groups and J through U show the 12 subgroups. The 32 selected indicators follow in basket order. Other series appear last for comparison. Click an underlined heading for the two charts or open Tree for the weights. Change and Acceleration match the Summary columns. These tabs contain Excel formulas with saved results. Weights and Impact show allocations at each depth. A only excludes revised B history, and Equal changes the bottom-level weight rule.
+5. In the HTML Overview, select a group, a subgroup and an indicator. The left plot shows the score and an optional comparison. The right plot shows the monthly change as a line and acceleration as bars. The same controls work at all four levels. Use Other series to inspect additional readings. Basket editor updates Overview and Attribution immediately. The header shows how many selections differ from the default basket. Reloading the HTML or choosing Reset restores the defaults. The Excel snapshot stays unchanged.
 
 ## Comparing the two totals
 
@@ -42,11 +43,21 @@ Use one transform per series. ISM new orders moving from 50 to 53 gives +3. A qu
 
 ## Verify a release before scoring
 
-The pull saves US_Release_Data.xlsx under the configured data folder in us_activity/YYYY-MM-DD. Basket covers every selected and optional indicator. Index references come from columns J to M of Economic Indicator Review. The fallback catalog carries the same labels. A proxy describes a related series. Historical studies retain their publication dates. Unverified means the workbook supplies no confirmed link.
+The pull saves US_Release_Data.xlsx under the configured data folder in us_activity/YYYY-MM-DD. Basket covers every selected and optional indicator. Index references come from columns J to M of Economic Indicator Review. A proxy describes a related series. Historical studies retain their publication dates. Unverified means the workbook supplies no confirmed link.
 
 First own release with initial value reports the earliest direct match in the pulled history. It does not promise uninterrupted coverage. A-derived uses two matched legs. B uses a revised observation dated from its own or its parent report. Approved joint releases keep both periods when the later observation matches the separate announcement-date query. See Releases for the individual records. Reference history contains revised observations and must not be used as an event calendar.
 
 For a manual check, filter Releases by PERMIT and copy the last 62 values from column F in chronological order to A1 through A62 on a blank sheet. In B2 enter `=A2/A1-1` and fill down to B62. Compute `=(B62-AVERAGE(B2:B61))/STDEV(B2:B61)`. Clip the result to ±3 with the default settings. Check the latest PERMIT score in Prints and the Overview indicator chart. For initial claims use 240 earlier differences per z-score, reverse the sign, average four consecutive signed z-scores and then clip.
+
+## AI infrastructure availability
+
+These are the first reference months accepted under the matching published classifications. Older SIC series and different industry definitions existed. None of the three revised series is a first print. A date is usable only when the same reference month is present in the parent ledger.
+
+| Child / Bloomberg identifier | Parent | First accepted month | Published | Evidence |
+| --- | --- | --- | --- | --- |
+| Computers / IPNECOMP | ip_mom | Nov 2002 | Dec 17, 2002 | The [prior SIC table](https://www.federalreserve.gov/releases/g17/20021115/table5.txt) used 357. The [December G.17 table](https://www.federalreserve.gov/releases/g17/20021217/table5.txt) reports NAICS 3341 separately. |
+| Chips and components / IPCUSOES | ip_mom | Jul 2015 | Aug 14, 2015 | [July table](https://www.federalreserve.gov/releases/g17/20150715/table5.htm) used the narrower 334412–9. [August table](https://www.federalreserve.gov/releases/g17/20150814/table5.htm) shows 3344. |
+| Private data centers / CNSTPRDA | construction_mom | May 2024 | Jul 1, 2024 | The [Census release notice](https://www.census.gov/construction/c30/pdf/news.pdf) announced a separate line and a backfill to January 2014. The backfill is excluded. |
 
 ## Joint releases and gaps
 
@@ -56,6 +67,10 @@ Use separate Bloomberg reference rows and require a matching announcement-day va
 - The [January](https://www.census.gov/construction/nrc/pdf/newresconst_202510.pdf), [February](https://www.census.gov/construction/nrc/pdf/newresconst_202512.pdf) and [April 2026](https://www.census.gov/construction/nrc/pdf/newresconst_202603.pdf) reports identify prior permit months as revised. Admit those months as B only when default and preliminary stage events match the same day for the two adjacent months. The A-only calculation leaves the affected changes blank.
 - [November 20 claims bulletin](https://www.dol.gov/sites/dolgov/files/OPA/newsreleases/ui-claims/20251509.pdf). Bloomberg groups eight CCSA weeks ending September 19 through November 7, 2025 on that date. ICSA covers September 26 through November 14. Earlier weekly records rely on the Bloomberg period view. There is no separate confirmation for each vintage.
 - The optional [MBA purchase index](https://www.mba.org/news-and-research/newsroom/news/2026/12/16/mortgage-applications-decrease-in-latest-mba-weekly-survey) uses MBAVPRCH levels with same-week MBAVCHNG announcement dates as B. It is off by default. The market change is retained separately for reference. TIC and the trade balance use the published flow directly.
+
+- [BLS employment release on December 16, 2025](https://www.bls.gov/news.release/archives/empsit_12162025.htm) covers October and November payrolls. October household unemployment remains absent.
+- [BEA release on January 22, 2026](https://www.bea.gov/news/2026/personal-income-and-outlays-october-and-november-2025) covers October and November income and spending. Other exceptions include [March 2019](https://www.bea.gov/news/2019/personal-income-and-outlays-december-2018-personal-income-january-2019) and [April 2019](https://www.bea.gov/news/2019/personal-income-and-outlays-march-2019).
+- [Fed December 23, 2025](https://www.federalreserve.gov/releases/g17/20251223/) covers October and November production. [Census notices](https://www.census.gov/construction/c30/pdf/news.pdf) confirm September and October construction on January 21, November and December on February 27 and February and March on May 7, 2026.
 
 ## Score history
 

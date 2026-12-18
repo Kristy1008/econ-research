@@ -47,7 +47,7 @@ def main():
     base = ROOT / config["output_dir"] / "us_activity"
     pointer = base / "latest.txt"
     if not pointer.exists():
-        raise SystemExit("Run pullPY.py once before main.py.")
+        raise SystemExit("Run pull_data.py once before main.py.")
     bundle = base / pointer.read_text().strip()
     meta = json.loads((bundle / "metadata.json").read_text("utf8"))
     events = pd.read_parquet(bundle / "events.parquet")

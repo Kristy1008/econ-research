@@ -1,4 +1,4 @@
-"""Cache Bloomberg data once. Write reference histories separately from dated prints."""
+"""Step 1. Pull Bloomberg into a local data bundle. Export the input workbook without scoring."""
 import argparse
 from collections import Counter, defaultdict
 from datetime import date, timedelta
@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 import sys
 import time
+from uuid import uuid4
 
 if __name__ == '__main__':
     from dashboard_assets.runtime import ensure_packages
@@ -16,7 +17,6 @@ if __name__ == '__main__':
 import pandas as pd
 import yaml
 from openpyxl import load_workbook
-import xlsxwriter
 
 CFG = Path(__file__).with_name('config.yml')
 
@@ -244,7 +244,7 @@ def keyed(rows, field):
     return values
 
 
-# Multi-period initial reports confirmed in the agency archive (see docs/Stage1.md).
+# Multi-period initial reports confirmed in the agency archive (see docs/US_Composite.md).
 # No date is manufactured here. Each member must supply this date via ECO_RELEASE_DT.
 BULLETINS = {
     '2013-11-26': (('permits_default',), ('2013-09', '2013-10')),
@@ -285,7 +285,7 @@ BRIDGES = {
 }
 
 # First regular monthly release using the matching published detail, not the
-# start of backfilled PX_LAST history. See docs/Stage1.md for archive links.
+# start of backfilled PX_LAST history. See docs/US_Composite.md for archive links.
 AI_INPUTS = {
     'Chips': ('ip_mom', '2015-07', 'IPCUSOES Index'),
     'Computers': ('ip_mom', '2002-11', 'IPNECOMP Index'),
@@ -559,150 +559,155 @@ BENCHMARKS = {
     'SPXtrail': dict(symbol='SPX Index', name='Trailing EPS', field='TRAIL_12M_EPS')
 }
 
-
-def load_inputs(folder, end, offline, refresh):
-    catalog = load_catalog()
-    queries = {k: a for k, a in catalog.items() if a['origin'] != 'External'}
-    queries.update(BENCHMARKS)
-    queries.update({'raw_' + k: dict(v, field='PX_LAST') for k, v in catalog.items() if v['cat'] == 'Release'})
-    values, missing = history(queries, folder, end, offline, refresh)
-    for key, item in catalog.items():
-        if item['origin'] == 'External':
-            values[key] = [r for r in item['values'] if r[0] <= end]
-    patch_legacy(catalog, values, folder, end, offline)
-    early_capex(catalog, values, folder, end, offline, refresh)
-    return catalog, values, missing
+EXTRA = {
+    "MIEXP": (
+        "CONSEXP Index",
+        "Michigan consumer expectations, preliminary",
+        "Monthly",
+        "ACTUAL_RELEASE • P",
+    ),
+    "MBA": ("MBAVCHNG Index", "MBA market index, weekly change", "Weekly", "ACTUAL_RELEASE"),
+    "MBA_purchase": ("MBAVPRCH Index", "MBA purchase applications index", "Weekly", "PX_LAST"),
+    "LANG": ("COMFCOMF Index", "Langer consumer comfort, historical only", "Weekly", "ACTUAL_RELEASE"),
+}
 
 
-def pull_coverage(catalog, values, start, end):
-    """Count distinct workbook inputs, including different fields on the same security."""
-    records=[]
-    for key,item in {**catalog, **BENCHMARKS}.items():
-        release=item.get('cat')=='Release'
-        raw=values.get('raw_'+key if release else key, [])
-        history=[ref for ref,_,_ in raw if start<=ref<=end]
-        dated=values.get(key,[]) if release else []
-        records.append(dict(ID=key,Indicator=item['name'],Ticker=item['symbol'],
-            Series='Benchmark' if key in BENCHMARKS else 'External snapshot' if item['origin']=='External' else 'Bloomberg',
-            Field='PX_LAST' if release else item['field'],SurveyFamily=item.get('surveyFamily',''),
-            Observations=len(history),First=min(history,default=None),Last=max(history,default=None),
-            ReleaseField=item['field'] if release else None,
-            MatchedReleases=sum(start<=day<=end for _,day,_ in dated) if release else None))
-    return pd.DataFrame(records)
+def collect(offline=False, refresh=False):
+    cfg = load()
+    start, end = bounds(cfg)
+    folder = ROOT / cfg["output_dir"]
+    if not BOOK.is_file():
+        raise FileNotFoundError(f"Missing review workbook: {BOOK}")
+    fields = ("name", "symbol", "field", "freq", "cat", "unit", "origin", "lei", "ecs", "sur", "other")
+    registry = {
+        k: {a: row[a] for a in fields}
+        for k, row in load_catalog().items()
+        if row["origin"] != "External"
+    }
+    n_review = len(registry)
+    for k, (ticker, label, freq, field) in EXTRA.items():
+        registry[k] = dict(
+            symbol=ticker,
+            name=label,
+            field=field,
+            cat="Reference" if field == "PX_LAST" else "Release",
+            freq=freq,
+            unit="%" if k == "MBA" else "index",
+        )
+    jobs = dict(registry)
+    # Market benchmarks are saved separately and never enter score inputs.
+    jobs.update(BENCHMARKS)
+    for k, x in registry.items():
+        if x["cat"] == "Release":
+            jobs["raw_" + k] = dict(x, field="PX_LAST")
+    jobs["permits_default"] = dict(registry["PERMIT"], field="ACTUAL_RELEASE")
+    jobs["durable_default"] = dict(registry["durable_mom"], field="ACTUAL_RELEASE")
+    values, missing = history(jobs, folder, end, offline, refresh)
+    patch_legacy(jobs, values, folder, end, offline)
+    early_capex(registry, values, folder, end, offline, refresh)
+    # Retain the checked older stage up to the known preliminary-stage cutover.
+    for k, old, cut in [
+        ("PERMIT", "permits_default", "2024-12-01"),
+        ("durable_mom", "durable_default", "2015-11-01"),
+    ]:
+        recent = [r for r in values.get(k, []) if r[1] >= cut]
+        newer = {r[0] for r in recent}
+        values[k] = [r for r in values.get(old, []) if r[1] < cut and r[0] not in newer] + recent
 
-
-def wide(catalog, values, start, end, dated):
-    columns = {}
-    for key, item in catalog.items():
-        if dated and item['cat'] not in ('Daily', 'Release'):
+    if any(
+        not values.get(k) for k in ("ip_mom", "construction_mom", "PERMIT", "payroll_change", "NominalPCE")
+    ):
+        raise RuntimeError("Key input missing. Check Bloomberg access. Previous completed bundle retained.")
+    events = event_rows(registry, values, end)
+    # These Census releases call the prior month's permit figure revised.
+    # Require the earlier period's own matched default-stage event AND the
+    # later period's matched preliminary print on that exact day.
+    permits = {r[:7]: day for r, day, _ in values["PERMIT"]}
+    supplements = []
+    for ref, day, value in values.get("permits_default", []):
+        month = ref[:7]
+        if month not in {"2025-09", "2025-11", "2026-02"} or month in permits:
             continue
-        ref_field = not dated and item['cat'] == 'Release'
-        rows = values.get('raw_' + key if ref_field else key, [])
-        # For a joint bulletin keep the newest reference month in a wide cell.
-        # The record-level cache retains every matching reference month.
-        series = {}
-        for ref, pub, value in rows:
-            day = pub if dated and item['cat'] == 'Release' else ref
-            if day and start <= day <= end:
-                series[day] = value
-        if item['name'] in columns:
-            raise ValueError('Duplicate indicator name: ' + item['name'])
-        columns[item['name']] = pd.Series(series, dtype=float)
-    frame = pd.DataFrame(columns).sort_index()
-    frame.index = pd.to_datetime(frame.index)
-    frame.index.name = 'Date'
-    return frame
+        if day == permits.get(str(pd.Period(month, freq="M") + 1)) and day:
+            supplements.append(["PERMIT", ref, day, value, "B",
+                                "Revised permit figure, own matched default stage", "PERMIT"])
+    # The purchase index is a different series from the market index.
+    mba_days = {r: day for r, day, _ in values.get("MBA", []) if day}
+    for ref, _, value in values.get("MBA_purchase", []):
+        if ref in mba_days:
+            supplements.append(["MBA_purchase", ref, mba_days[ref], value, "B",
+                                "Purchase PX_LAST + same-week MBA report date", "MBA"])
+    # Saving is a diagnostic. Require a same-period BEA consumption announcement.
+    # Conservative floor from https://www.bea.gov/news/2010/personal-income-and-outlays-october-2010
+    parents = {r[:7]: day for r, day, v in values["NominalPCE"]}
+    saving = [
+        ["Saving", ref, parents[ref[:7]], v, "B", "Revised PX_LAST + parent date", "NominalPCE"]
+        for ref, _, v in values.get("Saving", [])
+        if ref[:7] >= "2010-10" and ref[:7] in parents
+    ]
+    events = pd.concat([events, pd.DataFrame(saving + supplements, columns=events.columns)],
+                       ignore_index=True).sort_values(["id", "reference"]).reset_index(drop=True)
+    for k, label, a, b in [
+        ("real_income_proxy", "Real personal income proxy, MoM", "PersIncome", "pce_mom"),
+        ("real_wage_proxy", "Real hourly wage proxy, MoM", "HourlyMoM", "cpi_mom"),
+    ]:
+        registry[k] = dict(
+            name=label,
+            symbol=registry[a]["symbol"] + " minus " + registry[b]["symbol"],
+            field="Derived",
+            unit="pp",
+            freq="Monthly",
+            cat="Derived",
+        )
+    if events[["id", "reference"]].duplicated().any() or events.published.gt(end).any():
+        raise ValueError("Unresolved announcement timing")
+
+    def observation(k):
+        return pd.Series({d: v for d, _, v in values.get(k, [])}, dtype=float)
+
+    histories = {
+        k: observation("raw_" + k if x["cat"] == "Release" else k)
+        for k, x in registry.items()
+        if x["cat"] != "Derived"
+    }
+    raw_panel = pd.DataFrame(histories).sort_index().loc[:end]
+    raw_panel.index.name = "observation_date"
+    benchmarks = pd.DataFrame({k: observation(k) for k in BENCHMARKS}).sort_index().loc[:end]
+    benchmarks.index.name = "observation_date"
+    bundle = folder / "us_activity" / end
+    bundle.mkdir(exist_ok=True, parents=True)
+    content = dict(
+        pull_id=uuid4().hex,
+        start=start,
+        end=end,
+        series=registry,
+        review_count=n_review,
+        missing=missing,
+        counts={k: int(histories[k].count()) for k in registry if k in histories},
+    )
+    # Preserve old bundles and replace the ready pointer only after successful writes.
+    for name, df in [("events", events), ("observations", raw_panel), ("benchmarks", benchmarks)]:
+        tmp = bundle / (name + ".partial")
+        df.to_parquet(tmp)
+        tmp.replace(bundle / (name + ".parquet"))
+    (bundle / "metadata.json").write_text(json.dumps(content, ensure_ascii=False), encoding="utf8")
+    from output import release_workbook
+
+    release_workbook(bundle, content, events, raw_panel)
+    tmp = bundle.parent / "latest.partial"
+    tmp.write_text(end)
+    tmp.replace(bundle.parent / "latest.txt")
+    print(
+        f"{n_review} Bloomberg review definitions plus {len(EXTRA)} US series / {len(events):,} dated records through {end}"
+    )
+    if missing:
+        print("Unavailable requests:", missing)
+    print("Saved", bundle, "\nNow run main.py")
 
 
-def export(folder, stem, frame, catalog):
-    from datetime import datetime
-    tmp = folder / (stem + '.partial')
-    frame.reset_index().to_parquet(tmp, index=False)
-    tmp.replace(folder / (stem + '.parquet'))
-    groups = defaultdict(list)
-    for item in catalog.values():
-        if item['name'] in frame:
-            groups['Survey Data' if item['surveyFamily'] else item['group']].append(item['name'])
-    with xlsxwriter.Workbook(str(tmp), {'constant_memory': True}) as wb:
-        header = wb.add_format({'bold': True, 'bg_color': '#163449', 'font_color': 'white',
-                                'text_wrap': True, 'valign': 'vcenter', 'align': 'center'})
-        dt = wb.add_format({'num_format': 'yyyy-mm-dd', 'font_color': '#1E5566'})
-        num = wb.add_format({'num_format': '#,##0.0###'})
-        for group, columns in groups.items():
-            tab = wb.add_worksheet(group.replace('/', '-')[:31])
-            panel = frame[columns].dropna(how='all')
-            tab.freeze_panes(1, 1)
-            tab.set_row(0, 54)
-            tab.set_column(0, 0, 15)
-            tab.set_column(1, len(columns), 25)
-            tab.write_row(0, 0, ['Date', *columns], header)
-            for i, row in enumerate(panel.itertuples(name=None), 1):
-                tab.write_datetime(i, 0, row[0].to_pydatetime(), dt)
-                for j, val in enumerate(row[1:], 1):
-                    if math.isfinite(val):
-                        tab.write_number(i, j, val, num)
-    dest = folder / (stem + '.xlsx')
-    try:
-        tmp.replace(dest)
-    except PermissionError:
-        dest = folder / (stem + datetime.now().strftime('_%Y%m%d_%H%M%S.xlsx'))
-        tmp.replace(dest)
-        print('Output workbook locked. Saved a separate copy.')
-    print(f'{dest} • {len(frame)} dates • {len(frame.columns)} indicators')
-
-
-def read_run():
-    config = load()
-    folder = ROOT / config['output_dir']
-    manifest = folder / '.cache' / 'run.json'
-    if not manifest.exists():
-        raise SystemExit('Run pull_data.py before building reports.')
-    run = json.loads(manifest.read_text(encoding='utf8'))
-    end = run['end']
-    if config.get('end_date') not in (None, 'auto') and bounds(config)[1] != end:
-        raise SystemExit('The configured end date changed. Run pull_data.py.')
-    catalog, values, missing = load_inputs(folder, end, True, False)
-    if any(run['catalog'].get(k) != [a['symbol'], a['field']] for k, a in catalog.items()):
-        raise SystemExit('The reviewed series changed. Run pull_data.py.')
-    return folder, end, catalog, values, missing
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--offline', action='store_true', help='Use the saved history only')
-    parser.add_argument('--refresh', action='store_true', help='Refetch all histories')
-    args = parser.parse_args()
-    if args.offline and args.refresh:
-        parser.error('Select either offline or refresh.')
-    config = load()
-    start, end = bounds(config)
-    folder = ROOT / config['output_dir']
-    catalog, values, missing = load_inputs(folder, end, args.offline, args.refresh)
-    required=set(catalog)|set(BENCHMARKS)|{'raw_'+k for k,a in catalog.items() if a['cat']=='Release'}
-    absent=sorted(k for k in required if not values.get(k))
-    if missing or absent:
-        raise SystemExit('Incomplete pull. Previous exports retained. Check the Bloomberg session, '
-                         'entitlements and cache for '+', '.join(absent or missing))
-    coverage=pull_coverage(catalog,values,start,end)
-    print('Full pull by source',coverage.Series.value_counts().to_dict())
-    print('Series with observations in the export window:',int(coverage.Observations.gt(0).sum()),'of',len(coverage))
-    for stem, dated in [('all_indicators', False), ('economic_data', True)]:
-        panel = wide(catalog, values, start, end, dated)
-        if panel.empty:
-            raise SystemExit('No data in the requested export period.')
-        export(folder, stem, panel, catalog)
-        for col in panel.columns[panel.isna().all()]:
-            print(f'Empty in {stem} • {col}')
-    events = event_rows(catalog, values, end)
-    events.to_parquet(folder / 'release_events.parquet', index=False)
-    print('Release events by tier', events.tier.value_counts().to_dict())
-    manifest = folder / '.cache' / 'run.json'
-    from uuid import uuid4
-    run = dict(end=end, start=start, token=uuid4().hex, missing=missing,
-               catalog={k: [a['symbol'], a['field']] for k, a in catalog.items()})
-    manifest.write_text(json.dumps(run), encoding='utf8')
-    print(f'Cached through {end}. Missing requests: {len(missing)}. Run build_dashboard.py or analyze.py.')
-
-
-if __name__ == '__main__':
-    main()
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    group = p.add_mutually_exclusive_group()
+    group.add_argument("--offline", action="store_true")
+    group.add_argument("--refresh", action="store_true")
+    collect(**vars(p.parse_args()))
