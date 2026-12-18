@@ -2,7 +2,6 @@
 
 from pathlib import Path
 import json
-import sys
 
 if __name__ == "__main__":
     from dashboard_assets.runtime import ensure_packages
