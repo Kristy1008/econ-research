@@ -22,6 +22,26 @@ CAP = 3
 ROOT = Path(__file__).resolve().parent
 
 
+def save_scores(bundle, meta, result):
+    """Export the exact monthly panel for the offline Indicator Explorer."""
+    scores = result["scores"].rename_axis("as_of")
+    scores.attrs = {
+        "pull_id": meta.get("pull_id"),
+        "groups": kc.GROUPS,
+        "subgroups": list(kc.SUBS),
+        "parents": kc.PARENT,
+        "selected": kc.LEAVES,
+        "lookback": result["lookback"],
+        "smoothing": result["smooth"],
+        "cap": result["cap"],
+    }
+    dest = bundle / "scores.parquet"
+    tmp = dest.with_suffix(".partial")
+    scores.to_parquet(tmp, engine="pyarrow")
+    tmp.replace(dest)
+    print(f"Saved {dest} ({len(scores)} dates, {len(scores.columns)} scores)")
+
+
 def main():
     config = yaml.safe_load((ROOT / "config.yml").read_text("utf8"))
     base = ROOT / config["output_dir"] / "us_activity"
@@ -77,6 +97,8 @@ def main():
     from output import write_reports
 
     write_reports(ROOT, bundle, meta, result, first_only, equal)
+    save_scores(bundle, meta, result)
+    print("Run dashboard.py for the market comparison.")
     return result
 
 

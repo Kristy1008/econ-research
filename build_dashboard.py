@@ -14,7 +14,7 @@ from openpyxl import load_workbook
 import pandas as pd
 from plotly.offline import get_plotlyjs
 
-from pull_data import ASSETS, BOOK, iso, read_run
+from pull_data import ASSETS, BOOK, ROOT, iso, load, load_catalog, read_run
 
 
 def growth(rows, months):
@@ -57,16 +57,101 @@ def forward_outcomes(values, end):
     return [[iso(dt), row.dropna().to_dict()] for dt, row in targets.dropna(how='all').iterrows()]
 
 
-def build():
-    folder, end, catalog, values, missing = read_run()
-    items = [dict(meta, values=values[key]) for key, meta in catalog.items() if key in values]
+def saved_scores(panel, meta):
+    """Expose each saved column with a distinct ID, separate from Bloomberg inputs."""
+    info = panel.attrs
+    order = list(dict.fromkeys(["Overall", "Overall ex AI", *info["groups"],
+                                *info["subgroups"], "Activity", *info["selected"], *panel]))
+    for key in order:
+        data = panel[key].dropna()
+        if key in ("Overall", "Overall ex AI", "Activity"):
+            section = "Scores · Overall"
+        elif key in info["groups"]:
+            section = "Scores · Groups"
+        elif key in info["subgroups"]:
+            section = "Scores · Subgroups"
+        elif key in info["selected"]:
+            section = "Scores · Components"
+        else:
+            section = "Scores · Other indicators"
+        label = meta["series"].get(key, {}).get("name", key)
+        path = []
+        parent = info["parents"].get(key)
+        while parent and parent != "Overall":
+            path.insert(0, parent)
+            parent = info["parents"].get(parent)
+        detail = {
+            "Overall": "Equal shares for available groups. Inflation enters with a minus sign.",
+            "Overall ex AI": "Excludes AI Infrastructure and equally weights the remaining available groups. Inflation enters negatively.",
+            "Activity": "Average of eligible growth groups, excluding inflation.",
+        }.get(key, " / ".join(path + [label]))
+        yield dict(
+            id="score_" + key.replace(" ", "_"), group=section,
+            name=label + " · score", symbol=key, field="Saved score", unit="points",
+            cat="Score", basis="Score", freq="Monthly", origin="Model", rate=False,
+            what=detail, why="Saved by main.py with the A+B basket. Browser edits in Economic Conditions are separate.",
+            settings=f'{info["lookback"]}m history · {info["smoothing"]}m input smoothing · ±{info["cap"]} cap',
+            decision="Included" if key in info["selected"] else "Monitor" if key in meta["series"] else "Composite",
+            role="—", wsl="—", industry="No", timing="Variable", surveyFamily="",
+            hist=dict(field="Score", nraw=len(data)), values=[[iso(t), None, float(v)] for t, v in data.items()])
+
+
+def read_bundle(bundle):
+    """Read one completed pull and its matching main.py snapshot, offline."""
+    meta = json.loads((bundle / "metadata.json").read_text(encoding="utf8"))
+    if not meta.get("pull_id") or not (bundle / "benchmarks.parquet").exists():
+        raise SystemExit("This pull predates the market comparison. Run pullPY.py and main.py once.")
+    score_file = bundle / "scores.parquet"
+    if not score_file.exists():
+        raise SystemExit("Run main.py after pullPY.py to save the scores.")
+    panel = pd.read_parquet(score_file, engine="pyarrow")
+    end = meta["end"]
+    if (panel.attrs.get("pull_id") != meta["pull_id"] or panel.empty
+            or iso(panel.index[-1]) != end or not panel.index.is_monotonic_increasing
+            or not panel.index.is_unique):
+        raise SystemExit("Saved scores do not match the latest pull. Run main.py again.")
+    catalog = load_catalog()
+    raw = pd.read_parquet(bundle / "observations.parquet")
+    benchmarks = pd.read_parquet(bundle / "benchmarks.parquet")
+    events = pd.read_parquet(bundle / "events.parquet")
+    # Preserve the explorer's original first-print view for underlying releases.
+    releases = {key: list(rows[["reference", "published", "value"]].itertuples(index=False, name=None))
+                for key, rows in events[events.tier == "A"].groupby("id")}
+
+    def observations(series):
+        return [[str(d), None, float(v)] for d, v in series.dropna().items()]
+
+    values = {key: observations(benchmarks[key]) for key in benchmarks}
+    for key, item in catalog.items():
+        if item["origin"] == "External":
+            values[key] = [r for r in item["values"] if r[0] <= end]
+        elif item["cat"] == "Release":
+            values[key] = releases.get(key, [])
+        elif key in raw:
+            values[key] = observations(raw[key])
+    print(f"Read {score_file} through {end}")
+    return end, catalog, values, meta["missing"], list(saved_scores(panel, meta))
+
+
+def build(require_scores=False):
+    folder = ROOT / load()["output_dir"]
+    pointer = folder / "us_activity" / "latest.txt"
+    bundle = pointer.parent / pointer.read_text().strip() if pointer.is_file() else None
+    if bundle and (require_scores or (bundle / "scores.parquet").exists()):
+        end, catalog, values, missing, items = read_bundle(bundle)
+    elif require_scores:
+        raise SystemExit("Run pullPY.py, then main.py before dashboard.py.")
+    else:
+        folder, end, catalog, values, missing = read_run()
+        items = []
+    items.extend(dict(meta, values=values[key]) for key, meta in catalog.items() if values.get(key))
     if not any(a['origin'] != 'External' for a in items):
         raise RuntimeError('No Bloomberg data available. Check login, entitlements and the configured end date.')
     eps = values.get('SPXeps', [])
     spx = values.get('SPXprice', [])
     estimates = {day: v for day, _, v in eps if v > 0}
     pe = [[day, None, price / estimates[day]] for day, _, price in spx if day in estimates]
-    data = dict(items=items, missing=missing, pe=pe,
+    data = dict(items=items, missing=missing, pe=pe, spx=spx, spxYoY=growth(spx, 12),
                 outcomes=forward_outcomes(values, end), eps=eps, eps3=growth(eps, 3),
                 forward=growth(eps, 12), trail=growth(values.get('SPXtrail'), 12))
     return write_pages(folder, end, data)

@@ -1,10 +1,11 @@
 # US economic conditions
 
-Follow the US economy from the overall score down to six groups, twelve subgroups and individual releases. The dashboard and Excel report share the same default basket. **Run only these two files**, in order.
+Follow the US economy from the overall score down to six groups, twelve subgroups and individual releases. **Run the three scripts in order.** Only the first step connects to Bloomberg.
 
 ```sh
 python pullPY.py
 python main.py
+python dashboard.py
 ```
 
 Use 64-bit Python 3.12 on a signed-in Bloomberg Desktop workstation. You can also run each file in your editor. The scripts use installed packages first. If any are missing they prepare a local `.venv` using [requirements.txt](requirements.txt) and the [Bloomberg Python SDK](https://professional.bloomberg.com/support/api-library/). On a restricted workstation, select an approved interpreter with these packages installed. For breakpoints, select the interpreter with the packages in your editor.
@@ -14,8 +15,17 @@ Use 64-bit Python 3.12 on a signed-in Bloomberg Desktop workstation. You can als
 | [pullPY.py](pullPY.py) | `data/us_activity/YYYY-MM-DD/US_Release_Data.xlsx` | **Basket** lists candidates. **Releases** separates reference periods, announcement dates, values and release basis. **Reference history** can contain revisions. |
 | [main.py](main.py) | `US_Composite.xlsx` | **Summary** shows Overall and Overall ex AI in columns B and C. **Trend** compares sign reversals and trailing three-month averages. **Tree** traces weights and contributions. **Prints** shows the calculations. |
 | [main.py](main.py) | `US_Composite.html` | Open **Overview** and drill down. **Basket editor** changes the browser scenario only. |
+| [dashboard.py](dashboard.py) | `data/Indicator_Explorer.html` | Compare saved monthly scores and raw indicators with the S&P 500, earnings, valuation, GDP or another series. |
 
 The two reports appear next to `main.py`. Close the previous Excel report before running. A locked workbook produces a timestamped copy. The console prints the saved paths. Keep generated reports and Bloomberg data local.
+
+## Compare historical scores with the market
+
+`main.py` saves the default A+B panel in `data/us_activity/YYYY-MM-DD/scores.parquet`. Its `as_of` index includes the latest cutoff, which may be a partial month. Each column is a score from **Summary**. Browser-only scenarios stay in the browser. The latest pull also stores market observations separately in `benchmarks.parquet`. Rerun `main.py` after each pull, including a same-day refresh.
+
+`dashboard.py` reads this matching pair locally and opens the existing workflow in [build_dashboard.py](build_dashboard.py). Open **Indicator Explorer** and choose **Saved scores · all** or a score category in the sidebar. The default chart compares Overall with year-over-year growth in Bloomberg blended next-12-month EPS. This measures the change in the forecast over the last year, including the rolling horizon. Choose trailing EPS YoY for a comparison based on trailing earnings. **Level** shows the stored score. **Mean** with three months gives a trailing average for the chart.
+
+The same-period panel compares the last observations of completed periods. The forward panel uses saved quarter-end scores and subsequent outcomes. Treat both as descriptive. The A+B scores can include revised data and historical estimates may be backfilled.
 
 ## How to read the inputs
 

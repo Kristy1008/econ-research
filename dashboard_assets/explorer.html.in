@@ -15,7 +15,7 @@ aside{background:white;border-right:1px solid var(--edge);height:calc(100vh - 63
 #list h4{position:sticky;top:0;background:white;padding:12px 8px 7px;margin:0;color:#597487;text-transform:uppercase;letter-spacing:.9px;font-size:11px}
 .item{border:1px solid transparent;border-radius:7px;display:block;width:100%;text-align:left;padding:9px 10px;font-weight:600;font-size:13px;line-height:1.32}
 .item:hover{background:#f1f7f7;border-color:#e3efee}.item.on{color:#00605d;background:#e2f4ef;border-color:#b1dfd5}
-.item small{display:flex;align-items:center;color:#577080;font:11px/1.5 Consolas,monospace;margin-top:5px}.dot{display:inline-block;border-radius:50%;height:7px;width:7px;margin-right:6px;background:#09837b}.Daily{background:#567aa0}.Calendar{background:#a47c36}.Unverified{background:#d57945}
+.item small{display:flex;align-items:center;color:#577080;font:11px/1.5 Consolas,monospace;margin-top:5px}.dot{display:inline-block;border-radius:50%;height:7px;width:7px;margin-right:6px;background:#09837b}.Score{background:#7a58b0}.Daily{background:#567aa0}.Calendar{background:#a47c36}.Unverified{background:#d57945}
 section{padding:23px clamp(16px,2.6vw,45px) 42px;min-width:0}h1{font-size:clamp(22px,2vw,32px);line-height:1.2;margin:7px 0 9px;letter-spacing:-.7px}
 .tag{font-weight:600;font-size:12px;background:#deefec;color:#116962;padding:4px 9px;border-radius:5px}
 .muted,small{color:var(--muted);font-size:12px}#info{color:#486174;font-size:14px;max-width:920px;margin:9px 0 15px}
@@ -49,19 +49,22 @@ tr.chosen td{background:#e1f4ef;color:#00645f;font-weight:bold}
 <main><aside><div class="filters">
 <div class="row spread"><b id="count"></b><button id="clear">Reset filters</button></div>
 <input type="search" id="search" placeholder="Search name, ticker or index" aria-label="Search indicators">
-<select id="source" aria-label="Bloomberg monitor"><option value="">All research lists</option><option value="survey">Survey Data · all surveys</option><option value="pmi">PMI · headlines and components</option><option value="ecs">ECSU · composite and sectors</option><option value="members">ECSU · release measures</option><option value="ws">WSL 469 · matched tickers</option><option value="extra">WSL 469 · additional series</option><option value="ai">AI adoption, usage and cost</option></select>
+<select id="source" aria-label="Bloomberg monitor"><option value="">All research lists</option><option value="scores">Saved scores · all</option><option value="survey">Survey Data · all surveys</option><option value="pmi">PMI · headlines and components</option><option value="ecs">ECSU · composite and sectors</option><option value="members">ECSU · release measures</option><option value="ws">WSL 469 · matched tickers</option><option value="extra">WSL 469 · additional series</option><option value="ai">AI adoption, usage and cost</option></select>
 <select id="group" aria-label="Economic group"><option value="">All groups</option></select>
 <select id="industry" aria-label="Industry breakdown">
 <option value="">All industry breakdowns</option><option value="Yes">Yes · industry detail available</option>
 <option value="Numeric">Yes · numeric</option><option value="Lower frequency">Yes · lower frequency</option>
 <option value="Direction only">Yes · direction only</option><option value="No">No · unconfirmed</option></select>
-<select id="quality" aria-label="Release evidence"><option value="">All date types</option><option value="Release">Verified prints</option><option value="Daily">Daily market / index</option><option value="Unverified">Unverified dates</option><option value="Calendar">Calendar links only</option><option value="missing">No verified first print</option></select>
+<select id="quality" aria-label="Release evidence"><option value="">All date types</option><option value="Score">Score as-of dates</option><option value="Release">Verified prints</option><option value="Daily">Daily market / index</option><option value="Unverified">Unverified dates</option><option value="Calendar">Calendar links only</option><option value="missing">No verified first print</option></select>
 <select id="cycle" aria-label="Cycle timing"><option value="">All cycle timings</option><option>Leading</option><option>Coincident</option><option>Lagging</option><option>Variable</option></select>
-<select id="origin" aria-label="Origin"><option value="">All sources</option><option value="Existing">Original 75</option><option value="New">Additional candidates</option><option value="External">External reference</option></select>
+<select id="origin" aria-label="Origin"><option value="">All sources</option><option value="Model">Saved scores</option><option value="Existing">Original 75</option><option value="New">Additional candidates</option><option value="External">External reference</option></select>
 </div><div id="list"></div></aside>
 <section><div id="missing" hidden class="notice warn"></div><div id="empty" hidden>No indicators match these filters. Try a broader search.</div>
 <div id="panel">
 <div class="row quick"><span class="caps">Chart ideas</span>
+<button data-item="score_Overall" data-comp="forward" data-y="eps">Overall × NTM EPS YoY</button>
+<button data-item="score_Overall_ex_AI" data-comp="forward" data-y="eps">Ex AI × NTM EPS YoY</button>
+<button data-item="score_Overall" data-comp="spx" data-y="spx">Overall × S&amp;P 500</button>
 <button data-item="Chips" data-comp="item:SOX" data-y="eps">Chip output × SOX</button>
 <button data-item="commercial_paper_spread" data-comp="eps" data-y="eps">Funding spread × EPS</button>
 <button data-item="Bloomberg" data-comp="eps" data-y="eps">US surprises × EPS</button>
@@ -74,7 +77,7 @@ tr.chosen td{background:#e1f4ef;color:#00645f;font-weight:bold}
 <div class="card plot">
 <div class="tools"><label><span class="caps">Indicator view</span><div class="tabs" id="views"><button data-mode="level" class="on">Level</button><button data-mode="growth" hidden>Growth</button><button data-mode="mean">Mean</button><button data-mode="change">Change</button><button data-mode="trend">Trend</button><button data-mode="acc">Acceleration</button></div></label>
 <label><span class="caps">Transform window</span><select id="lookback"></select></label>
-<label><span class="caps">Historical comparison</span><select id="target"><option value="eps">S&amp;P 500 forward EPS · USD</option><option value="pe">S&amp;P 500 forward P/E · multiple</option><option value="gdp">US real GDP · advance, annualized QoQ %</option><option value="forward">S&amp;P 500 forward EPS · YoY %</option><option value="eps3">S&amp;P 500 forward EPS · 3M change %</option><option value="trail">S&amp;P 500 trailing EPS · YoY %</option><option value="ecs">Bloomberg US economic surprises</option><option value="lei">US LEI · first reported MoM %</option><option value="none">Indicator only</option></select></label>
+<label><span class="caps">Historical comparison</span><select id="target"><option value="spx">S&amp;P 500 price · points</option><option value="spxYoY">S&amp;P 500 price · YoY %</option><option value="eps">S&amp;P 500 NTM EPS · USD</option><option value="pe">S&amp;P 500 NTM P/E · multiple</option><option value="gdp">US real GDP · advance, annualized QoQ %</option><option value="forward">S&amp;P 500 NTM EPS · YoY %</option><option value="eps3">S&amp;P 500 NTM EPS · 3M change %</option><option value="trail">S&amp;P 500 trailing EPS · YoY %</option><option value="ecs">Bloomberg US economic surprises</option><option value="lei">US LEI · first reported MoM %</option><option value="none">Indicator only</option></select></label>
 <label><span class="caps">Time axis</span><select id="basis"></select></label>
 <label><span class="caps">Window</span><select id="window"><option value="">Full history</option><option value="__START240__" selected>20 years</option><option value="__START120__">10 years</option><option value="__START60__">5 years</option><option value="__START24__">2 years</option><option value="__START12__">12 months</option><option value="__START6__">6 months</option></select></label></div>
 <div class="row" style="margin-top:12px"><label><span class="caps">Chart layout</span><select id="scale"><option value="separate">Separate scales</option><option value="overlay">Dual-axis overlay</option></select></label></div><div id="notice" class="notice"></div><div class="row spread" style="margin-bottom:9px"><b class="caps">Historical comparison · independent scales</b><a href="#lab" style="color:#006e68;font-size:12px">Test subsequent outcomes ↓</a></div><div id="legend"></div>
@@ -108,9 +111,9 @@ tr.chosen td{background:#e1f4ef;color:#00645f;font-weight:bold}
 <div class="scroll"><table><thead><tr><th>Outcome</th><th>Pairs</th><th>Pearson r</th><th>Rank ρ</th><th>Common N</th><th>Raw level ρ</th><th>Acceleration ρ</th></tr></thead><tbody id="cross"></tbody></table></div>
 <p class="muted">These are descriptive relationships. A high correlation can reflect a single cycle. Test a fixed rule on new data before changing factor weights.</p>
 </div></div>
-<div class="card" style="margin-top:14px;padding:14px 18px"><h3>Workbook audit through 14 Dec 2026 <span class="muted"> &nbsp; / &nbsp; first and last returned dates</span></h3><div id="dates" class="row spread"></div><div class="muted" id="caution" style="margin-top:8px"></div></div><div class="grid"><div class="card"><h3>Same-period changes</h3><div id="relation"></div><div class="muted" id="detail"></div></div>
-<div class="card"><h3>Use in published research</h3><dl id="membership"></dl></div></div>
-<details><summary>Ten-year release checks &amp; latest 100 observations</summary>
+<div class="card" style="margin-top:14px;padding:14px 18px"><h3 id="coverageTitle">Workbook audit through 14 Dec 2026 <span class="muted"> &nbsp; / &nbsp; first and last returned dates</span></h3><div id="dates" class="row spread"></div><div class="muted" id="caution" style="margin-top:8px"></div></div><div class="grid"><div class="card"><h3>Same-period correlations</h3><div id="relation"></div><div class="muted" id="detail"></div></div>
+<div class="card"><h3 id="researchTitle">Use in published research</h3><dl id="membership"></dl></div></div>
+<details><summary id="obsTitle">Ten-year release checks &amp; latest 100 observations</summary>
 <p id="proof"></p><div class="row spread"><small id="check"></small><button id="csv">Download full history CSV ↓</button></div>
 <div class="scroll"><table><thead><tr><th id="period">Reference</th><th>Release or linked date</th><th>Raw value</th><th>Mean</th><th>Change</th><th>Trend</th><th>Acceleration</th></tr></thead><tbody id="obs"></tbody></table></div></details>
 <details><summary>Reading the charts</summary>
@@ -134,15 +137,18 @@ const targets={ecs:'Bloomberg',gdp:'gdp_advance',lei:'LEImom'};
 for(const opt of $('target').options){
  if(opt.value!=='none'&&!(targets[opt.value]?byId[targets[opt.value]]:db[opt.value]?.length)) opt.disabled=true;
 }
+const hasScores=!!byId.score_Overall;
+$('target').value=hasScores&&db.forward.length?'forward':'eps';
 if($('target').selectedOptions[0].disabled)$('target').value='none';
 for(const btn of document.querySelectorAll('.quick button')){
+ if(!hasScores&&btn.dataset.item.startsWith('score_'))btn.hidden=true;
  btn.disabled=!byId[btn.dataset.item]||(btn.dataset.comp.startsWith('item:')?!byId[btn.dataset.comp.slice(5)]:$('target').querySelector('option[value="'+btn.dataset.comp+'"]').disabled);
 }
 const all=document.createElement('optgroup');
 all.label='Compare with another indicator';
 for(const a of [...items].sort((a,b)=>a.name.localeCompare(b.name)))all.append(new Option(a.name,'item:'+a.id));
 $('target').append(all);
-let selected=byId.payroll_change||items.find(a=>a.cat==='Release')||items[0],filtered=items,view='level',full=[];
+let selected=byId.score_Overall||byId.payroll_change||items.find(a=>a.cat==='Release')||items[0],filtered=items,view='level',full=[];
 const reportDate='__END__';
 function modes(){
  $('lookback').disabled=['level','growth'].includes(view);
@@ -156,7 +162,7 @@ function filter(reset=false){
  const q=$('search').value.toLowerCase().trim().split(/\s+/),f=$('quality').value;
  const src=$('source').value;
  const industry=$('industry').value;
- filtered=items.filter(a=>(!industry||a.industry===industry||a.kind===industry)&&(!src||(src==='survey'&&a.surveyFamily)||(src==='pmi'&&a.surveyFamily?.startsWith('PMI'))||(src==='ecs'&&['Composite','Sector'].includes(a.role))||(src==='members'&&a.role==='Yes')||(src==='ws'&&a.wsl!=='—')||(src==='extra'&&a.wsl!=='—'&&a.added7)||(src==='ai'&&a.group==='AI Activity'&&a.hist.field!=='ACTUAL_RELEASE'&&['RAMPOVER','RAMPOPEN','RAMPANTH','BTOS0700','ANERATDI','ANERACOI','SDLLMTK','SDA100RT','SDH100RT','SDB200RT','ISPPDR48'].includes(a.id)))&&(!f||f===a.cat||(f==='missing'&&['Calendar','Unverified'].includes(a.cat)))&&
+ filtered=items.filter(a=>(!industry||a.industry===industry||a.kind===industry)&&(!src||(src==='scores'&&a.cat==='Score')||(src==='survey'&&a.surveyFamily)||(src==='pmi'&&a.surveyFamily?.startsWith('PMI'))||(src==='ecs'&&['Composite','Sector'].includes(a.role))||(src==='members'&&a.role==='Yes')||(src==='ws'&&a.wsl!=='—')||(src==='extra'&&a.wsl!=='—'&&a.added7)||(src==='ai'&&a.group==='AI Activity'&&a.hist.field!=='ACTUAL_RELEASE'&&['RAMPOVER','RAMPOPEN','RAMPANTH','BTOS0700','ANERATDI','ANERACOI','SDLLMTK','SDA100RT','SDH100RT','SDB200RT','ISPPDR48'].includes(a.id)))&&(!f||f===a.cat||(f==='missing'&&['Calendar','Unverified'].includes(a.cat)))&&
  ['group','origin'].every(k=>!$(k).value||$(k).value===a[k])&&(!$('cycle').value||$('cycle').value===a.timing)&&
  q.every(w=>[a.name,a.id,a.symbol,a.surveyFamily,a.industryNote,a.lei,a.sur,a.other,a.group,a.ecs,a.wsl,a.what,a.why].join(' ').toLowerCase().includes(w)));
  $('count').textContent=filtered.length+' of '+items.length+' indicators';
@@ -174,7 +180,7 @@ function choose(a,scroll=true){
  const sizes=weekly?[1,4,8,13]:quarter?[1,2,4]:monthly||bi?[1,3,6,12]:[1,5,21,63];
  const suffix=weekly?'week':monthly?'month':quarter?'quarter':'observation';
  let preset=$('lookback').dataset.next;
- const n=preset||(!changed&&preset===undefined&&$('lookback').value)|| (quarter?1:weekly?4:monthly||bi?3:21);
+ const n=preset||(!changed&&preset===undefined&&$('lookback').value)|| (a.cat==='Score'?1:quarter?1:weekly?4:monthly||bi?3:21);
  $('lookback').replaceChildren(...sizes.map(v=>new Option(v+' '+suffix+(v>1?'s':''),v)));
  $('lookback').value=n;delete $('lookback').dataset.next;
  modes();
@@ -183,6 +189,25 @@ function choose(a,scroll=true){
  if(on&&scroll){const p=$('list');p.scrollTop+=b.getBoundingClientRect().top-p.getBoundingClientRect().top-p.clientHeight*.32}}
  const i=filtered.indexOf(a);$('position').textContent=(i+1)+' / '+filtered.length;
  $('prev').disabled=i===0;$('next').disabled=i===filtered.length-1;
+ const saved=a.cat==='Score';
+ $('coverageTitle').textContent=saved?'Saved score history':'Workbook audit through 14 Dec 2026 · first and last returned dates';
+ $('researchTitle').textContent=saved?'Score source':'Use in published research';
+ $('obsTitle').textContent=saved?'Latest 100 scores and CSV export':'Ten-year release checks & latest 100 observations';
+ if(saved){
+  $('crumb').textContent=a.group+'   /   Saved by main.py';
+  $('title').textContent=a.name;
+  $('info').textContent=a.what;
+  $('meta').textContent='Monthly as of · '+a.settings+' · '+a.decision;
+  $('basis').replaceChildren(new Option('Score as of','score'));
+  $('basis').disabled=true;
+  $('dates').textContent=a.values.length?a.values[0][0]+' – '+a.values.at(-1)[0]+' · '+a.values.length+' available snapshots':'No valid scores in this run.';
+  $('caution').textContent=a.why;
+  $('membership').innerHTML='<dt>Source</dt><dd>scores.parquet</dd><dt>Column</dt><dd>'+esc(a.symbol)+'</dd><dt>Basis</dt><dd>A+B with revised warm-up</dd>';
+  $('proof').textContent='Scores use the saved monthly cutoff. The latest month can be partial. There is no separate announcement for the composite.';
+  $('check').textContent='Missing months remain blank. Use Level to see the saved scores.';
+  $('period').textContent='Score as of';
+  refreshData();return
+ }
  $('crumb').textContent=a.group+'   /   '+(a.surveyFamily?a.surveyFamily+'   /   ':'')+(a.origin==='New'?'Additional candidate':a.origin==='External'?'OpenAI Signals':'Original coverage');
  $('title').textContent=a.name;$('info').innerHTML='<b>What it measures</b> &nbsp; '+esc(a.what)+'<br><b>Why it matters</b> &nbsp; '+esc(a.why);
  $('meta').innerHTML='<span class="tag">'+'US cycle timing · '+esc(a.timing)+'</span><span class="muted">'+esc([a.publisher||'External reference',a.symbol,a.freq+(a.freq==='Intraday'?' · sampled daily':''),a.field,'Workbook decision · '+a.decision].join('   /   '))+'</span>';
@@ -240,9 +265,15 @@ function compare(x,y,quarterly,same){
  if(!y.length||same){$('relation').textContent=same?'The comparison uses the same underlying series. Select a different benchmark.':$('target').value==='none'?'Choose a benchmark to compare changes.':'No benchmark observations in this date range.';$('detail').textContent='';return}
  const avg=j=>pairs.reduce((s,p)=>s+p[j],0)/n;
  const a=avg(0),b=avg(1),sum=fn=>pairs.reduce((s,[x,y])=>s+fn(x-a,y-b),0);
- const corr=sum((x,y)=>x*y)/Math.sqrt(sum(x=>x*x)*sum((x,y)=>y*y));
- $('relation').innerHTML=n>=12&&Number.isFinite(corr)?'<b style="font-size:22px;color:#006e68">'+corr.toFixed(2)+'</b> &nbsp; Pearson correlation across '+n+' paired '+period+'ly changes.':
+ const changeCorr=sum((x,y)=>x*y)/Math.sqrt(sum(x=>x*x)*sum((x,y)=>y*y));
+ $('relation').innerHTML=n>=12&&Number.isFinite(changeCorr)?'<b style="font-size:22px;color:#006e68">'+changeCorr.toFixed(2)+'</b> &nbsp; Pearson correlation across '+n+' paired '+period+'ly changes.':
  '<b>'+n+' paired '+period+'ly changes.</b> '+(n<12?'Correlation hidden below 12 pairs.':'A constant series has no correlation.');
+ if(selected.cat==='Score'){
+  const levels=[];
+  for(const [i,v] of A)if(Number.isFinite(v)&&Number.isFinite(B.get(i)))levels.push({x:v,y:B.get(i)});
+  const levelCorr=corr(levels,false);
+  $('relation').innerHTML='<b>Plotted values</b> &nbsp; '+(Number.isFinite(levelCorr)?levelCorr.toFixed(2):'—')+' · '+levels.length+' pairs<br><b>Changes</b> &nbsp; '+$('relation').innerHTML;
+ }
  $('detail').textContent='Uses changes in the last plotted value of adjacent completed '+period+'s on each axis. Missing periods are skipped, with no filling. Descriptive only.';
 }
 function draw(){
@@ -257,11 +288,12 @@ function draw(){
  for(const b of document.querySelectorAll('.quick button'))b.classList.toggle('active',a.id===b.dataset.item&&t===b.dataset.comp&&view===(b.dataset.view||'level')&&(!b.dataset.size||+b.dataset.size===span()));
  const warning=period||a.cat==='Unverified'||['Calendar','Unverified'].includes(b?.cat);
  $('notice').className='notice'+(warning?' warn':'');
- let info=a.origin==='External'?'Public reference only. Month ends describe the period covered. Bloomberg availability is unconfirmed. ':a.cat==='Unverified'&&a.basis==='Daily'?'Observation dates only. Publication timing is unverified. ':a.basis==='Period'?'Reference periods only. Historical PX_LAST can include revisions. '+(a.cat==='Calendar'?'See the workbook for sample calendar links.':'No verified publication dates.'):
+ let info=a.cat==='Score'?'Saved A+B scores by as-of date. Revised inputs and warm-up history can affect prior scores. The latest month may be partial. ':a.origin==='External'?'Public reference only. Month ends describe the period covered. Bloomberg availability is unconfirmed. ':a.cat==='Unverified'&&a.basis==='Daily'?'Observation dates only. Publication timing is unverified. ':a.basis==='Period'?'Reference periods only. Historical PX_LAST can include revisions. '+(a.cat==='Calendar'?'See the workbook for sample calendar links.':'No verified publication dates.'):
  a.id==='TSAT'?'Traveler counts use screening dates. Historical posting dates are unverified.':
  period?'First prints shown by reference period. Releases may have arrived later.':
  usePub?'Verified releases only. '+(a.hist.gap>0?'Unmatched records are omitted. ':''):'Daily observations. No discrete macro release is required. ';
- if(t.startsWith('item:'))info+=' Comparison series uses '+(b.basis==='Daily'?'observation dates.':b.basis==='Period'||byPeriod?'reference periods.':'matched release dates.')+(b.cat==='Unverified'||b.cat==='Calendar'?' Publication timing is unverified.':'');
+ if(t.startsWith('item:'))info+=' Comparison series uses '+(b.basis==='Score'?'saved score dates.':b.basis==='Daily'?'observation dates.':b.basis==='Period'||byPeriod?'reference periods.':'matched release dates.')+(b.cat==='Unverified'||b.cat==='Calendar'?' Publication timing is unverified.':'');
+ if(t==='spx'||t==='spxYoY')info+=' S&P 500 price excludes dividends.';
  if(t==='ecs')info+=' ECSURPUS uses daily observations.';
  if(t==='eps'||t==='eps3')info+=' Forward EPS is the blended next-12-month estimate. Changes reflect both revisions and the rolling horizon.';
  if(t==='pe')info+=' Forward P/E uses the S&P 500 price and blended forward EPS. Historical forecasts may be backfilled.';
@@ -270,13 +302,13 @@ function draw(){
  if(b?.id==='LEImom'||a.id==='LEImom')info+=' Joint LEI announcements retain both months.';
  $('notice').textContent=info;
  const unit=view!=='level'&&special.has(a.id)?'%':a.unit;const u=['acc','trend','change'].includes(view)&&unit==='%'?'pp':unit,blue='#00756e',gold='#b15a23';
- const name=({level:'Reported series',growth:'Growth',mean:'Trailing average',change:'Change',trend:'Trend',acc:'Acceleration'})[view];
- const bench=t.startsWith('item:')?b.name+' · '+b.unit:{pe:'S&P 500 forward P/E · multiple',trail:'S&P 500 trailing EPS · YoY %',forward:'S&P 500 forward EPS · YoY %',ecs:'Bloomberg US surprise · index',eps:'S&P 500 forward EPS · USD',eps3:'S&P 500 forward EPS · 3M change %',gdp:'Advance GDP · QoQ annualized %',lei:'US LEI · MoM %'}[t];
+ const name=({level:a.cat==='Score'?'Saved level':'Reported series',growth:'Growth',mean:'Trailing average',change:'Change',trend:'Trend',acc:'Acceleration'})[view];
+ const bench=t.startsWith('item:')?b.name+' · '+b.unit:{spx:'S&P 500 price · points',spxYoY:'S&P 500 price · YoY %',pe:'S&P 500 NTM P/E · multiple',trail:'S&P 500 trailing EPS · YoY %',forward:'S&P 500 NTM EPS · YoY %',ecs:'Bloomberg US surprise · index',eps:'S&P 500 NTM EPS · USD',eps3:'S&P 500 NTM EPS · 3M change %',gdp:'Advance GDP · QoQ annualized %',lei:'US LEI · MoM %'}[t];
  function key(label,rows,col,side){
  const r=rows.at(-1);return '<div style="color:'+col+';text-align:'+side+'">'+esc(label)+' &nbsp; <strong>'+fmt(r?.y)+'</strong><span>'+($('scale').value==='separate'&&bench?(side==='left'?'TOP':'BOTTOM'):side.toUpperCase())+' AXIS &nbsp; / &nbsp; '+rows.length+' observations'+(r?' &nbsp; / &nbsp; '+r.x:'')+'</span></div>'}
  $('legend').innerHTML=key(a.name+' · '+name+' · '+u,xx,blue,'left')+(bench?key(bench,yy,gold,'right'):'');
- const lines=[trace(x,a.name,blue,'y',x.length>125&&x.filter(p=>p.broken).length<x.length*.1,a.basis==='Daily')];
- if(bench)lines.push(trace(y,bench,gold,'y2',y.length>125,!b||b.basis==='Daily'));
+ const lines=[trace(x,a.name,blue,'y',x.length>125&&x.filter(p=>p.broken).length<x.length*.1,['Daily','Score'].includes(a.basis))];
+ if(bench)lines.push(trace(y,bench,gold,'y2',y.length>125,!b||['Daily','Score'].includes(b.basis)));
  if(usePub)lines[0].line.shape='hv';
  if(bench&&b?.basis==='Release'&&!byPeriod)lines[1].line.shape='hv';
  const longSpan=x.length>1&&days(x[0].x,x.at(-1).x)>365*5;
@@ -315,7 +347,7 @@ document.querySelector('.quick').onclick=e=>{
  filter(true)
 };
 $('target').onchange=()=>{
- const name=({eps:'eps',eps3:'eps',forward:'eps',pe:'pe',lei:'lei',gdp:'gdp'})[$('target').value];
+ const name=({spx:'spx',spxYoY:'spx',eps:'eps',eps3:'eps',forward:'eps',pe:'pe',lei:'lei',gdp:'gdp'})[$('target').value];
  if(name)$('outcome').value=name;
  draw()
 };

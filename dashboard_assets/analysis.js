@@ -3,7 +3,7 @@ esc=s=>String(s??'—').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAl
 fmt=x=>x==null?'—':x.toLocaleString('en-US',{maximumFractionDigits:3}),
 month=s=>+s.slice(0,4)*12+Number(s.slice(5,7))-1,
 days=(a,b)=>(Date.parse(b)-Date.parse(a))/86400000,
-tier={Release:'Dated print',Calendar:'Calendar only',Unverified:'Date unverified',Daily:'Daily observation'};
+tier={Score:'Score as of',Release:'Dated print',Calendar:'Calendar only',Unverified:'Date unverified',Daily:'Daily observation'};
 const special=new Set(['world_sales_ntm','world_eps_ntm','world_ebitda_ntm','CPILFESL']);
 function contiguous(a,u,v){
  const gap=days(u,v);
@@ -64,7 +64,7 @@ function corr(rows,rank=true,key='x'){
 // Remove rounding noise before ranking ties in reported economic rates.
 const tidy=v=>isNum(v)?Number(v.toFixed(9)):null;
 function asOfQuarters(a,history,mode){
- const maxAge=({Monthly:45,Weekly:14,Quarterly:110})[a.freq]||7;
+ const maxAge=a.cat==='Score'?0:({Monthly:45,Weekly:14,Quarterly:110})[a.freq]||7;
  const points=history.map(r=>({...r,date:r.pub||r.ref})).sort((a,b)=>a.date.localeCompare(b.date)||a.ref.localeCompare(b.ref));
  let i=-1,rows=[];
  for(const [date,targets] of db.outcomes){

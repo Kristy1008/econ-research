@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from uuid import uuid4
 from pathlib import Path
 import sys
 
@@ -70,6 +71,8 @@ def collect(offline=False, refresh=False):
             unit="%" if k == "MBA" else "index",
         )
     jobs = dict(registry)
+    # Market benchmarks are saved separately and never enter score inputs.
+    jobs.update(bbg.BENCHMARKS)
     for k, x in registry.items():
         if x["cat"] == "Release":
             jobs["raw_" + k] = dict(x, field="PX_LAST")
@@ -145,9 +148,12 @@ def collect(offline=False, refresh=False):
     }
     raw_panel = pd.DataFrame(histories).sort_index().loc[:end]
     raw_panel.index.name = "observation_date"
+    benchmarks = pd.DataFrame({k: observation(k) for k in bbg.BENCHMARKS}).sort_index().loc[:end]
+    benchmarks.index.name = "observation_date"
     bundle = folder / "us_activity" / end
     bundle.mkdir(exist_ok=True, parents=True)
     content = dict(
+        pull_id=uuid4().hex,
         start=start,
         end=end,
         series=registry,
@@ -156,7 +162,7 @@ def collect(offline=False, refresh=False):
         counts={k: int(histories[k].count()) for k in registry if k in histories},
     )
     # Preserve old bundles and replace the ready pointer only after successful writes.
-    for name, df in [("events", events), ("observations", raw_panel)]:
+    for name, df in [("events", events), ("observations", raw_panel), ("benchmarks", benchmarks)]:
         tmp = bundle / (name + ".partial")
         df.to_parquet(tmp)
         tmp.replace(bundle / (name + ".parquet"))

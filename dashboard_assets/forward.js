@@ -37,7 +37,7 @@ function updateResearch(){
  const outcome=horizonLabel(name,h);
  $('square').textContent='Selected signal at quarter end → '+outcome;
  $('statsStatus').textContent=(h>3?'Overlapping horizons share outcomes and reduce the effective sample. ':'')+'Chart window and transform apply here. The top overlay is historical.'+(name==='spx'?' Price returns exclude dividends.':'');
- const eligible=selected.cat==='Daily'||(selected.cat==='Release'&&$('basis').value==='release');
+ const eligible=selected.cat==='Score'||selected.cat==='Daily'||(selected.cat==='Release'&&$('basis').value==='release');
  $('labWarning').hidden=eligible;
  $('labBody').hidden=!eligible;
  $('downloadPairs').disabled=true;
@@ -73,7 +73,7 @@ function updateResearch(){
   lei:'Growth compounded from the following three first-reported monthly changes in the Conference Board US Leading Economic Index.',
   spx:'Change in the S&P 500 price index after the cutoff, excluding dividends.'
  };
- $('pairGuide').textContent=defs[name]+' Signal age at cutoff is limited to '+(({Daily:7,Weekly:14,Monthly:45,Quarterly:110})[selected.freq]||7)+' calendar days.';
+ $('pairGuide').textContent=selected.cat==='Score'?defs[name]+' Saved quarter-end scores only. Revised inputs can affect historical scores.':defs[name]+' Signal age at cutoff is limited to '+(({Daily:7,Weekly:14,Monthly:45,Quarterly:110})[selected.freq]||7)+' calendar days.';
  const audit=idea?.audit;
  $('auditGuide').textContent=audit?'Fixed workbook study through 16 Dec 2026 • Error reduction vs target momentum '+gainText(audit.gain)+' • Excluding 2020–21 outcomes '+gainText(audit.sensitivity)+' • Adjusted q '+show(audit.q)+'. Negative reductions indicate worse forecasts. These three figures remain fixed when the sample changes.':'This view reports descriptive statistics. The workbook tests a fixed set of transforms and next-quarter outcomes.';
  $('lastPairs').innerHTML=rows.slice(-5).reverse().map(r=>{
