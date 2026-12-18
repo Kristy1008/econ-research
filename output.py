@@ -591,7 +591,7 @@ def guide():
         ),
         (
             "Within subgroups",
-            "Weights are inverse sample SD of prior monthly changes in the capped score over 120 slots. Use equal shares until each active member has 36 valid changes. Cap weights at 40% for three or more and redistribute. Pairs split 50/50. A planned singleton carries its own subgroup.",
+            "History also sets the volatility window in months. Weight eligible indicators by inverse SD of prior monthly score changes. Use equal shares if any SD is zero or lacks 36 changes (the full window if shorter). Cap at 40% and redistribute. Pairs split 50/50.",
         ),
         (
             "Group guardrails",
@@ -1378,7 +1378,7 @@ def workbook(path, meta, result, first, equal):
         "Method",
         "Construction notes",
         [28, 40, 40, 40],
-        f"History uses {result['lookback']} monthly or {4 * result['lookback']} weekly observations. Smoothing uses {result['smooth']} monthly or {4 * result['smooth']} weekly readings. Cap ±{result['cap']}. Browser edits stay separate.",
+        f"History uses {result['lookback']} monthly or {4 * result['lookback']} weekly inputs. Weights use {result['lookback']} prior months with at least {min(kc.WEIGHT_WARMUP, result['lookback'])} valid changes. Smooth {result['smooth']} mo. Cap ±{result['cap']}.",
     )
     for i, (rule, note) in enumerate(guide(), 3):
         sh.set_row(i, 56)
@@ -1445,7 +1445,7 @@ footer{padding:20px 0 40px;color:var(--mut);font-size:12px}
 <main><div class=toolbar>
 <label><small>Release basis</small><select id=tier><option value=both>A + B · revised warm-up</option><option value=dated>A + B · dated only</option><option value=a>A only · first prints</option></select></label>
 <label><small>Indicator weights</small><select id=method><option value=vol>Inverse volatility</option><option value=equal>Equal</option></select></label>
-<label><small>History · mo</small><input title="Each month represents one monthly or four weekly releases. See the method below." type=number id=window min=12 max=120></label>
+<label><small>History · mo</small><input title="History sets both the z-score and weight windows. Volatility always uses monthly score changes." type=number id=window min=12 max=120></label>
 <label><small>Smooth · mo</small><input type=number id=smooth min=1 max=12></label>
 <label><small>Cap · ± z</small><input type=number id=cap min=1 max=100></label>
 <label><small>Chart start</small><input id=from type=date></label>
@@ -1491,6 +1491,11 @@ function isGap(key,previous,ref,weekly,quarter){
  const size=quarter?3:1;
  return Math.floor(month(ref)/size)-Math.floor(month(previous)/size)!==1
 }
+const weightMinimum=()=>Math.min(hist,P.weightWarmup);
+function weightNote(){
+ if($('method').value==='equal')return 'Equal weights across selected indicators with valid scores in each eligible subgroup.';
+ return 'Inverse volatility uses the prior '+hist+' months of score changes, excluding the current month. Each eligible indicator needs '+weightMinimum()+' valid changes and a positive SD. Otherwise its subgroup uses equal weights. Pairs split 50/50.'
+}
 function calculateLeaf(key,rows){
  const {weekly,quarter,window,minimum}=sampleRule(key),span=weekly?smoothing*4:quarter?1:smoothing;
  const seed=$('tier').value==='both'?(P.seeds[key]||[]):[];
@@ -1513,7 +1518,7 @@ function calculateLeaf(key,rows){
  datesIdx[key]=dates.map(t=>{while(j+1<log.length&&log[j+1].day<=t)j++;return j>=0&&dateNum(t)-dateNum(log[j].day)<=age?j:-1});
  let vals=datesIdx[key].map(i=>log[i]?.score??null);series[key]=vals;
  let moves=vals.map((v,i)=>sub(v,vals[i-1]));
- risk[key]=vals.map((_,i)=>stats(moves.slice(Math.max(0,i-120),i),36)[1]);
+ risk[key]=vals.map((_,i)=>stats(moves.slice(Math.max(0,i-hist),i),weightMinimum())[1]);
 }
 function allocate(keys,i){
  let flat=()=>Object.fromEntries(keys.map(k=>[k,1/keys.length]));
@@ -1703,7 +1708,7 @@ function historyDetail(){
  '<p style="margin-top:10px"><b>Minimum history</b> &nbsp; Other monthly indicators need '+hist+' inputs and weekly indicators need '+hist*4+'. None needs one dated reading. Chg and Pct need two. Below the minimum or with zero SD, the indicator has no score. Eligible peers split the weight if subgroup coverage is sufficient.</p>'+
  table(['Indicator','Group','Frequency','Target','Minimum','In window','Used','Input periods','Revised¹','Mean','Sample SD','Status'],rows)+
  '<p style="margin-top:10px">Counts refer to inputs. Input periods show the first and last reference periods used. Gaps are possible. Mean and SD use transformed units. A full window describes history length only.</p>'+
- '<p style="margin-top:6px">¹ Revised counts extra older inputs used only for the mean and SD. B observations are tracked separately. If earlier history is allowed, an indicator can qualify with fewer dated releases. The separate weight calculation uses up to 120 prior monthly score changes and switches from equal weights after 36 valid changes per active member.</p></section>'
+ '<p style="margin-top:6px">¹ Revised counts extra older inputs used only for the mean and SD. B observations are tracked separately. If earlier history is allowed, an indicator can qualify with fewer dated releases. '+weightNote()+'</p></section>'
 }
 function coverageTable(){
  let items=['Overall',exAI,...groups];
@@ -1801,7 +1806,7 @@ function detail(k){
 }
 function tree(){
  let keys=groups.flatMap(g=>[g,...Object.keys(P.tree[g]).flatMap(s=>[s,...active[s]])]);
- put('content','<div class=box><h2>Attribution at '+dates[asof]+'</h2><p>Local weights apply to the immediate parent. Each depth sums to the same Overall impact. B means a revised observation with its own or its parent release date.</p>'+table(['Measure','Score','1m change','Acceleration','Local wt','Overall wt','Impact','Date used','Basis','Weight rule'],keys.map(k=>{
+ put('content','<div class=box><h2>Attribution at '+dates[asof]+'</h2><p>Local weights apply to the immediate parent. Each depth sums to the same Overall impact. B means a revised observation with its own or its parent release date.</p><p>'+weightNote()+'</p>'+table(['Measure','Score','1m change','Acceleration','Local wt','Overall wt','Impact','Date used','Basis','Weight rule'],keys.map(k=>{
  let g=groups.includes(k),s=subs.includes(k),x=entry(k);
  return '<tr style="background:'+(g?'#d4ede9':s?'#edf4f5':'white')+'"><td style="padding-left:'+(g?12:s?30:55)+'px">'+button(k)+'</td>'+cell(latest(k),4)+cell(moves[k]?.[asof],4)+cell(accel[k]?.[asof],4)+'<td>'+pct(weights[k]?.[asof])+'</td><td>'+pct(effective[k]?.[asof])+'</td>'+cell(impact[k]?.[asof],5)+'<td>'+(x?.day||'')+'</td><td>'+(x?.tier||'')+'</td><td>'+(g?'Group budget':s?rules[k]?.[asof]||'—':num(risk[k]?.[asof])+' Δ SD')+'</td></tr>'
  })).replace('max-height:530px','')+'</div>')
@@ -1843,9 +1848,9 @@ function basket(){
  let content=groups.map(g=>'<div class="box basket"><div class="row between"><h2>'+button(g)+'</h2><strong>'+fmt(latest(g))+'</strong></div>'+
  table(['Use','Subgroup','Indicator / ticker','Indicator Index Used','Actual release date','Initial value','First own release<br>with initial value','Basis','Score','Local wt','Impact'],Object.keys(P.tree[g]).flatMap(s=>pool[s].map(k=>{
  const t=entry(k);
- return '<tr><td><input aria-label="'+esc(label(k))+'" type=checkbox onchange="toggle(\''+s+'\',\''+k+'\',this.checked)" '+(active[s].includes(k)?'checked':'')+'></td><td>'+button(s)+'</td><td>'+button(k)+'<p>'+esc(names[k].symbol)+'</p><p>'+P.transforms[k]+'</p>'+proxyBadge(k)+'</td>'+evidence(k)+'<td>'+(t?.tier||'—')+(t?'<p>'+t.day+'</p>':'')+'</td>'+cell(latest(k))+'<td>'+pct(weights[k]?.[asof])+'</td>'+cell(impact[k]?.[asof],4)+'</tr>'
+ return '<tr><td><input aria-label="'+esc(label(k))+'" type=checkbox onchange="toggle(\''+s+'\',\''+k+'\',this.checked)" '+(active[s].includes(k)?'checked':'')+'></td><td>'+button(s)+'<p>'+esc(rules[s]?.[asof]||'Insufficient coverage')+'</p></td><td>'+button(k)+'<p>'+esc(names[k].symbol)+'</p><p>'+P.transforms[k]+'</p>'+proxyBadge(k)+'</td>'+evidence(k)+'<td>'+(t?.tier||'—')+(t?'<p>'+t.day+'</p>':'')+'</td>'+cell(latest(k))+'<td>'+pct(weights[k]?.[asof])+'</td>'+cell(impact[k]?.[asof],4)+'</tr>'
  })) )+'</div>').join('');
- put('content',basisGuide()+'<p><b>Chg</b> = current − previous &nbsp; · &nbsp; <b>Pct</b> = current / previous − 1 &nbsp; · &nbsp; <b>None</b> = use the reported change directly</p>'+content)
+ put('content','<p class=note>'+weightNote()+'</p>'+basisGuide()+'<p><b>Chg</b> = current − previous &nbsp; · &nbsp; <b>Pct</b> = current / previous − 1 &nbsp; · &nbsp; <b>None</b> = use the reported change directly</p>'+content)
 }
 function render(){
  asof=+$('asof').value;chartStart=$('from').value||P.start;if(chartStart<P.start)$('from').value=chartStart=P.start;
@@ -1912,6 +1917,7 @@ def dashboard(path, meta, result):
         meta={key: meta["series"][key] for key in events},
         tree=kc.TREE,
         negative=sorted(kc.NEGATIVE),
+        weightWarmup=kc.WEIGHT_WARMUP,
         help=help_text,
         guide=guide(),
         controls=dict(window=result["lookback"], smooth=result["smooth"], cap=result["cap"]),

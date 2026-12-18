@@ -232,6 +232,16 @@ def calculate_series(k, records, frequency, lookback, smooth, cap, inspect=False
     return x
 
 
+WEIGHT_WARMUP = 36
+
+
+def weight_volatility(panel, lookback):
+    """Use monthly score changes strictly before the current snapshot, even for weekly inputs."""
+    prior = panel.diff().shift(1)
+    minimum = min(WEIGHT_WARMUP, lookback)
+    return prior.rolling(lookback, min_periods=minimum).std(ddof=1)
+
+
 def weights(active, risk, method):
     """Relative weights within a subgroup. Preserve existing 40% and pair rules."""
     if len(active) == 1:
@@ -336,8 +346,7 @@ def calculate(
         return pd.DataFrame({k: x[name] for k, x in observed.items()}, index=grid).reindex(columns=series)
 
     panel = field("score")
-    # No future risk information. One point is the change in a monthly as-of score.
-    risk = panel.diff().shift(1).rolling(120, min_periods=36).std(ddof=1)
+    risk = weight_volatility(panel, lookback)
     dates = grid[grid >= meta["start"]]
     monthly = [
         combine_month(row, vol, method)
