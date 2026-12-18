@@ -1,11 +1,10 @@
 """US economic conditions. All scoring from checked announcements to the composite lives here."""
 
-import math
 import numpy as np
 import pandas as pd
 
-# The six groups follow Stage 1 Selection. A series has only one parent.
-# Each row is (relative subgroup budget, initial members, optional members).
+# The full review determines what is pulled. Only this basket determines scores.
+# Each row is (relative subgroup budget, default IDs, optional IDs).
 TREE = {
     "AI Infrastructure": {
         "Hardware": (2, "Chips Computers", ""),
@@ -14,34 +13,36 @@ TREE = {
     "Non-AI Investment": {
         "Industrial": (
             1,
-            "capex_mom ism_orders FactoryProd orders_mom",
-            "ip_mom TCU construction_mom durable_mom MTIBCHNG MWINCHNG NFIB EMPIRE GACDFSA066MSFRBPHI ism_manufacturing_pmi BACTSAMFRBDAL RCHSINDX CHICAGO",
+            "capex_mom ism_orders FactoryProd orders_mom ip_mom TCU construction_mom "
+            "durable_mom MTIBCHNG MWINCHNG NFIB EMPIRE GACDFSA066MSFRBPHI "
+            "ism_manufacturing_pmi BACTSAMFRBDAL RCHSINDX CHICAGO",
+            "",
         ),
-        "Residential": (1, "PERMIT HOUST HSN1F USPHTMOM USHBMIDX", "ETSLTOTL MBA_purchase"),
+        "Residential": (1, "PERMIT HOUST HSN1F USPHTMOM USHBMIDX ETSLTOTL MBA_purchase", ""),
     },
     "Consumption": {
-        "Spending": (2, "real_pce_mom RetailEx TOTALSA", "retail_mom RetailNoAuto NominalPCE CICRTOT"),
-        "Confidence": (1, "ConsumerExp Michigan", "MIEXP CONF LANG ism_services_pmi"),
+        "Spending": (2, "real_pce_mom RetailEx TOTALSA retail_mom RetailNoAuto CICRTOT", "NominalPCE"),
+        "Confidence": (1, "ConsumerExp Michigan MIEXP CONF ism_services_pmi", "LANG"),
     },
     "Income": {
         "Purchasing power": (1, "real_income_proxy", "PersIncome"),
-        "Wages": (2, "real_wage_proxy HourlyMoM", "PayYoY"),
+        "Wages": (2, "real_wage_proxy", "HourlyMoM PayYoY"),
     },
     "Employment": {
         "Hiring and hours": (
             1,
-            "payroll_change AWHAETP ADP ISMHire",
-            "PvtJobs USMMMNCH JTSJOR JTSQUR CIVPART ADPUWKLY",
+            "payroll_change AWHAETP ADP ISMHire PvtJobs USMMMNCH JTSJOR JTSQUR CIVPART",
+            "ADPUWKLY",
         ),
-        "Labor slack": (1, "ICSA CCSA UNRATE", "U6RATE"),
+        "Labor slack": (1, "ICSA CCSA UNRATE U6RATE", ""),
     },
     "Inflation": {
         "Consumer prices": (
             1,
-            "core_cpi_mom core_pce_mom",
-            "cpi_mom pce_mom CPILFESL cpi_yoy core_cpi_yoy pce_yoy core_pce_yoy",
+            "cpi_yoy core_cpi_yoy pce_yoy core_pce_yoy",
+            "cpi_mom core_cpi_mom pce_mom core_pce_mom CPILFESL",
         ),
-        "Pipeline prices": (1, "ISMPrices CorePPI ImportPx", "PPI NAPMNPRC"),
+        "Pipeline prices": (1, "ISMPrices CorePPI ImportPx PPI NAPMNPRC", ""),
     },
 }
 NEGATIVE = {"ICSA", "CCSA", "UNRATE", "U6RATE"}
@@ -53,7 +54,8 @@ PARENT = {k: s for s, (_, on, off) in SUBS.items() for k in (on + " " + off).spl
 PARENT.update({s: g for g, branch in TREE.items() for s in branch})
 PARENT.update({g: "Overall" for g in GROUPS})
 LEAVES = [k for keys in MEMBERS.values() for k in keys]
-if len(set(LEAVES)) != len(LEAVES):
+CANDIDATES = [k for _, on, off in SUBS.values() for k in (on + " " + off).split()]
+if len(set(CANDIDATES)) != len(CANDIDATES):
     raise ValueError("A component occurs in more than one subgroup")
 
 
@@ -232,50 +234,58 @@ def calculate_series(k, records, frequency, lookback, smooth, cap, inspect=False
     return x
 
 
-WEIGHT_WARMUP = 36
+INDICATOR_WEIGHT_CAP = 0.50
 
 
 def weight_volatility(panel, lookback):
-    """Use monthly score changes strictly before the current snapshot, even for weekly inputs."""
+    """Sample SD of adjacent monthly score changes, strictly before the snapshot."""
     prior = panel.diff().shift(1)
-    minimum = min(WEIGHT_WARMUP, lookback)
-    return prior.rolling(lookback, min_periods=minimum).std(ddof=1)
+    return prior.rolling(lookback, min_periods=2).std(ddof=1)
 
 
-def weights(active, risk, method):
-    """Relative weights within a subgroup. Preserve existing 40% and pair rules."""
+def weights(active, risk, method="vol"):
+    """Inverse SD within the subgroup. Only a sole input can take 100%."""
+    if method not in ("vol", "equal"):
+        raise ValueError(f"Unknown weighting method: {method}")
+    rule = "Inverse SD" if method == "vol" else "Equal"
     if len(active) == 1:
-        return {active[0]: 1.0}, "Single"
-    if len(active) == 2:
-        return dict.fromkeys(active, 0.5), "Pair 50/50"
-    if method == "equal" or any(not np.isfinite(risk[k]) or risk[k] <= 1e-10 for k in active):
-        return dict.fromkeys(active, 1 / len(active)), "Equal" if method == "equal" else "Equal warm-up"
-    remaining = {k: 1 / risk[k] for k in active}
-    result = {}
-    while remaining:
-        scale = (1 - sum(result.values())) / sum(remaining.values())
-        over = [k for k, v in remaining.items() if v * scale > 0.4]
-        if not over:
-            result.update({k: v * scale for k, v in remaining.items()})
-            break
-        for k in over:
-            result[k] = 0.4
-            del remaining[k]
-    return result, "Inverse SD"
+        return {active[0]: 1.0}, rule
+
+    # Equal is an explicit comparison only. A missing SD never changes the rule.
+    if method == "equal":
+        raw = dict.fromkeys(active, 1.0)
+    else:
+        raw = {k: 1 / risk[k] for k in active if np.isfinite(risk[k]) and risk[k] > 1e-10}
+    if not raw:
+        return {}, rule
+
+    # With a 50% limit, at most one normalized share can exceed the cap.
+    # The remaining half can be distributed proportionally in one pass.
+    total = sum(raw.values())
+    shares = {k: v / total for k, v in raw.items()}
+    largest = max(raw, key=raw.get)
+    if len(raw) > 1 and shares[largest] >= INDICATOR_WEIGHT_CAP:
+        others = sum(v for k, v in raw.items() if k != largest)
+        for k, v in raw.items():
+            shares[k] = (INDICATOR_WEIGHT_CAP if k == largest
+                         else (1 - INDICATOR_WEIGHT_CAP) * (v / others))
+    return shares, rule
 
 
-def group_budgets(available, local):
-    """Respect target budgets subject to the component cap across a two-branch group."""
-    if sum(len(local[s]) for s in available) < 2:
+def group_budgets(available, local, selected):
+    """Preserve the two branch budgets subject to the same per-indicator limit."""
+    # Keep sparse history out of a multi-input group. An intentionally
+    # one-indicator basket can still be viewed in the editor.
+    if sum(len(local[s]) for s in available) < min(2, selected) or not available:
         return {}
     if len(available) == 1:
         return {available[0]: 1.0}
     a, b = available
-    if len(local[a]) + len(local[b]) == 2:
-        return {a: 0.5, b: 0.5}
     target = SUBS[a][0] / (SUBS[a][0] + SUBS[b][0])
-    share_a = np.clip(target, 1 - 0.4 / max(local[b].values()), 0.4 / max(local[a].values()))
-    return {a: share_a, b: 1 - share_a}
+    lower = 1 - INDICATOR_WEIGHT_CAP / max(local[b].values())
+    upper = INDICATOR_WEIGHT_CAP / max(local[a].values())
+    share = max(lower, min(upper, target))
+    return {a: share, b: 1 - share}
 
 
 def combine_month(row, risk, method):
@@ -285,15 +295,14 @@ def combine_month(row, risk, method):
     rules = {}
     for sub, keys in MEMBERS.items():
         active = [k for k in keys if np.isfinite(row[k])]
-        required = max(1 if len(keys) == 1 else 2, math.ceil(len(keys) / 2))
-        if len(active) < required:
-            continue
         w, rule = weights(active, risk, method)
-        local[sub], rules[sub] = w, rule
-        scores[sub] = sum(row[k] * v for k, v in w.items())
+        if w:
+            local[sub], rules[sub] = w, rule
+            scores[sub] = sum(row[k] * v for k, v in w.items())
     for group, branch in TREE.items():
         available = [s for s in branch if s in scores]
-        w = group_budgets(available, local)
+        selected = sum(len(MEMBERS[s]) for s in branch)
+        w = group_budgets(available, local, selected)
         if w:
             local[group] = w
             scores[group] = sum(scores[s] * v for s, v in w.items())

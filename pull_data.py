@@ -155,6 +155,11 @@ def iso(value):
 
 
 def load_catalog():
+    return load_review()[0]
+
+
+def load_review():
+    """Keep the historical Stage 1 votes separate from the current scoring defaults."""
     book = load_workbook(BOOK, data_only=True)
     main = book['Economic Indicator Review']
     audit = book['10Y Release Checks']
@@ -225,12 +230,15 @@ def load_catalog():
     reviewed=[row[1] for row in list(main.values)[1:] if row[1]]
     if Counter(reviewed)!=Counter(i['name'] for i in catalog.values()):
         raise ValueError('Every review row requires a Bloomberg field or an explicit external series.')
+    stage = {}
     for row in book['Stage 1 Selection'].iter_rows(min_row=5,values_only=True):
+        if row[0]:
+            stage[row[0]] = row[2]
         if row[0] and row[0] not in ('real_income_proxy','real_wage_proxy'):
             if row[0] not in catalog or row[10]!=catalog[row[0]]['symbol']:
                 raise ValueError(f'Check the selection against the full review sheet for {row[0]}.')
     book.close()
-    return catalog
+    return catalog, stage
 
 
 def keyed(rows, field):
@@ -579,9 +587,10 @@ def collect(offline=False, refresh=False):
     if not BOOK.is_file():
         raise FileNotFoundError(f"Missing review workbook: {BOOK}")
     fields = ("name", "symbol", "field", "freq", "cat", "unit", "origin", "lei", "ecs", "sur", "other")
+    catalog, stage = load_review()
     registry = {
         k: {a: row[a] for a in fields}
-        for k, row in load_catalog().items()
+        for k, row in catalog.items()
         if row["origin"] != "External"
     }
     n_review = len(registry)
@@ -682,6 +691,8 @@ def collect(offline=False, refresh=False):
         end=end,
         series=registry,
         review_count=n_review,
+        stage_selection=stage,
+        external_review={k: row["name"] for k, row in catalog.items() if row["origin"] == "External"},
         missing=missing,
         counts={k: int(histories[k].count()) for k in registry if k in histories},
     )

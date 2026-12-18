@@ -24,6 +24,61 @@ PCT = "0.00%"
 RAW = "0.00##"
 
 
+# Show the default exclusions at the point where the user can reverse them.
+ALTERNATIVES = {
+    "NominalPCE": "Use real PCE growth for the same spending measure.",
+    "PersIncome": "Use real income. Nominal income still supplies one leg.",
+    "HourlyMoM": "Use real hourly pay. Nominal MoM still supplies one leg.",
+    "PayYoY": "Prefer the real MoM proxy over nominal pay at either horizon.",
+    "CPILFESL": "Use core CPI YoY instead of growth from the core CPI level.",
+    "cpi_mom": "Use headline CPI YoY. MoM still deflates hourly pay.",
+    "core_cpi_mom": "Use core CPI YoY.",
+    "pce_mom": "Use headline PCE YoY. MoM still deflates personal income.",
+    "core_pce_mom": "Use core PCE YoY.",
+    "ADPUWKLY": "Short weekly history. The monthly ADP series is selected.",
+    "LANG": "Historical series. The last dated observation in the review was in 2021.",
+}
+COMPARISONS = {
+    "CFNAI": "Broad activity benchmark spanning several groups.",
+    "LEImom": "Leading index benchmark with overlapping components.",
+    "gdp_advance": "Quarterly benchmark for the whole economy.",
+    "china_headline_pmi": "Chinese manufacturing survey outside the US basket.",
+    "TIC": "International capital flows sit outside these six groups.",
+    "Trade": "Net external demand sits outside these six groups.",
+    "Saving": "A higher saving rate can reflect stronger income or weaker spending.",
+    "MBA": "The purchase index isolates home buying. The market index also covers refinancing.",
+}
+
+
+def selection_reason(key, meta, result):
+    m = meta["series"][key]
+    if key in kc.LEAVES:
+        if not valid(result["effective"][key].iloc[-1]):
+            return "Selected but no effective weight at cutoff. See Coverage."
+        if key in ("real_income_proxy", "real_wage_proxy"):
+            return "Real growth proxy replaces nominal growth."
+        if key in ("cpi_yoy", "core_cpi_yoy", "pce_yoy", "core_pce_yoy"):
+            return "YoY preferred over MoM for the same price measure."
+        if key in ("retail_mom", "RetailEx", "RetailNoAuto"):
+            return "Distinct retail coverage. The three sales measures overlap."
+        if key in ("Michigan", "MIEXP", "CONF", "ConsumerExp"):
+            return "Survey headline and expectations overlap."
+        if key in ("payroll_change", "PvtJobs", "USMMMNCH"):
+            return "Total, private and manufacturing payrolls overlap."
+        if key == "MBA_purchase":
+            return "Purchase applications on the same-week MBA report date (B)."
+        return "Included in the broad basket."
+    if key in kc.CANDIDATES:
+        return ALTERNATIVES.get(key, "Optional input.")
+    if key in COMPARISONS:
+        return COMPARISONS[key]
+    return {
+        "Daily": "Daily comparison series outside the release basket.",
+        "Calendar": "Calendar link only. No approved dated input for this series.",
+        "Unverified": "No approved date and value pairing in this pull.",
+    }.get(m["cat"], "Outside the current composite.")
+
+
 def valid(x):
     return x is not None and not pd.isna(x)
 
@@ -271,7 +326,7 @@ def release_facts(meta, frames):
             initial = "Yes"
             if b:
                 date += " + earlier parent dates" if k != key else " (includes revisions)"
-                initial = "Partial, see B dates"
+                initial = "First prints on A dates only"
         elif derived:
             date = "Same-day inputs" if k == "real_income_proxy" else "Later input date"
             initial = "Derived from two first prints"
@@ -396,7 +451,7 @@ def release_workbook(bundle, meta, events, raw):
     """Pull-stage audit file, independent of the score calculation."""
     frames = dict(list(events.groupby("id")))
     info = release_facts(meta, frames)
-    order = [k for k in kc.PARENT if k not in kc.SUBS and k not in kc.GROUPS]
+    order = kc.CANDIDATES
     with tempfile.TemporaryDirectory(dir=bundle) as tmp:
         source = Path(tmp) / "US_Release_Data.xlsx"
         with xlsxwriter.Workbook(source, {"strings_to_urls": False, "constant_memory": True}) as w:
@@ -454,7 +509,7 @@ def release_workbook(bundle, meta, events, raw):
                 "Basket",
                 "US indicator selection",
                 "Chg = current − previous. Pct = current / previous − 1. None = use the change as reported. Dates show the first match in this pull.",
-                [22, 35, 13, 22, 20, 23, 28, 24, 18, 18, 38, 18, 18, 43, 26],
+                [22, 35, 13, 22, 20, 23, 28, 24, 18, 18, 38, 18, 18, 43, 26, 43],
                 [
                     "ID",
                     "Indicator",
@@ -471,6 +526,7 @@ def release_workbook(bundle, meta, events, raw):
                     "Last B release",
                     "Indicator Index Used",
                     "Input to z-score",
+                    "Why off by default",
                 ],
             )
             for i, k in enumerate(order, 3):
@@ -496,11 +552,12 @@ def release_workbook(bundle, meta, events, raw):
                         f["last_b"],
                         "\n".join(f["indices"]) or "Unverified",
                         kc.TRANSFORMS[k],
+                        ALTERNATIVES.get(k) if k not in kc.LEAVES else None,
                     ],
                     (8, 9, 11, 12),
                     max(48, 19 * len(f["indices"]) + 14),
                 )
-            sh.autofilter(2, 0, i, 14)
+            sh.autofilter(2, 0, i, 15)
             sh = sheet(
                 "Releases",
                 "Dated input values",
@@ -587,15 +644,15 @@ def guide():
         ),
         (
             "Allocation",
-            "Equal top weights limit the effect of basket size. Industrial and Residential each receive half of Non-AI Investment. Hardware, Spending and Wages receive two shares against one for their sibling. Other subgroups start equal. An unavailable branch releases its budget.",
+            "Equal top weights limit the effect of basket size. Industrial and Residential each receive half of Non-AI Investment. Hardware and Spending start at two shares each against one for their sibling. The two real Income measures split evenly. An unavailable branch releases its budget.",
         ),
         (
             "Within subgroups",
-            "History also sets the volatility window in months. Weight eligible indicators by inverse SD of prior monthly score changes. Use equal shares if any SD is zero or lacks 36 changes (the full window if shorter). Cap at 40% and redistribute. Pairs split 50/50.",
+            "Use the inverse sample SD of prior monthly score changes and normalize to 100%. Cap each weight at 50% and redistribute the excess proportionally. Two eligible indicators each take 50%. One takes 100%.",
         ),
         (
             "Group guardrails",
-            "Require half of a subgroup, with at least two valid names unless a singleton is intended. At least two names must support a group. Adjust subgroup budgets to keep each name within 40% of its group. Two-name groups split equally. Equal comparison changes the bottom layer only.",
+            "Skip missing changes. A sample SD requires two prior changes and must be positive. Omit unavailable SDs when comparing inputs. A group needs two contributors unless only one is selected. Adjust branch budgets to keep any one indicator within 50% of a multi-input group.",
         ),
         (
             "Chart interpretation",
@@ -623,7 +680,7 @@ def guide():
         ),
         (
             "A-derived",
-            "Real income approximates nominal income growth less monthly PCE inflation from the same report. Real hourly pay subtracts monthly CPI inflation and uses the later release. Transfers can distort income. Two of three Income indicators share AHE MoM. They are not independent.",
+            "Real income approximates nominal income growth less monthly PCE inflation from the same report. Real hourly pay subtracts monthly CPI inflation and uses the later release. Transfers can distort income. Both nominal series remain inputs only to the real proxies by default.",
         ),
         (
             "B sources",
@@ -631,7 +688,7 @@ def guide():
         ),
         (
             "Housing and claims",
-            "Sep 2013 new home sales and Sep 2025, Nov 2025 and Feb 2026 permits use dated B revisions. A only omits them. Continuing claims for Sep 19 to Nov 7, 2025 enter on Nov 20. MBA purchase levels use same-week market survey dates as B and are off by default.",
+            "Sep 2013 new home sales and Sep 2025, Nov 2025 and Feb 2026 permits use dated B revisions. A only omits them. Continuing claims for Sep 19 to Nov 7, 2025 enter on Nov 20. MBA purchase levels use same-week market survey dates as B and are on by default.",
         ),
         (
             "History extensions",
@@ -696,6 +753,7 @@ def workbook(path, meta, result, first, equal):
         for k in [
             "Summary",
             "Trend",
+            "Selection",
             "Basis and proxies",
             "Charts",
             "Tree",
@@ -848,7 +906,7 @@ def workbook(path, meta, result, first, equal):
             "Local",
             result["local"],
             "Local weights    /    Share of immediate parent",
-            "Python fixes membership, risk estimates and caps for this run. Summary multiplies each child score by its share here. Each active family sums to 100%.",
+            "Inverse SD weights have a 50% indicator cap. A sole eligible input gets 100%. Summary multiplies each score by its local weight. See Tree for the prior SD.",
         ),
         (
             "Weights",
@@ -1251,6 +1309,48 @@ def workbook(path, meta, result, first, equal):
             )
     sh.print_area(0, 0, len(treeorder) + 3, 13)
     sh.repeat_rows(0, 3)
+    # One line per reviewed ID, including the external reference and the US additions.
+    stage = meta.get("stage_selection", {})
+    external = meta.get("external_review", {})
+    roles = {}
+    for k in meta["series"]:
+        if k in kc.LEAVES:
+            roles[k] = "Selected"
+        elif k in kc.CANDIDATES:
+            roles[k] = "Optional"
+        else:
+            roles[k] = "Monitor" if k in result["ledger"] else "Reference"
+    sh = setup(
+        "Selection",
+        f"Indicator review    /    {len(kc.LEAVES)} selected out of {len(kc.CANDIDATES)} candidates",
+        [34, 16, 19, 18, 21, 22, 49, 17, 24, 22],
+        f"{meta['review_count']} Bloomberg definitions from the review. Stage 1 shows the original Include vote. "
+        "Use Role to filter current defaults, options, dated comparisons and raw references. See Coverage for dates.",
+        ["Indicator", "Role", "Source", "Stage 1 include", "Group", "Subgroup", "Selection rationale",
+         "Raw rows", "Bloomberg ticker or legs", "ID"], nf=2,
+    )
+    sh.set_row(1, 41)
+    sh.set_tab_color(TEAL)
+    sh.repeat_rows(0, 3)
+    keys = sorted(roles, key=lambda k: ["Selected", "Optional", "Monitor", "Reference"].index(roles[k]))
+    for i, k in enumerate(keys, 4):
+        m = meta["series"][k]
+        sub = kc.PARENT.get(k)
+        source = {"Existing": "Original 75", "New": "Review addition"}.get(
+            m.get("origin"), "Derived" if m["cat"] == "Derived" else "US addition"
+        )
+        values = [m["name"], roles[k], source, stage.get(k, "—"), kc.PARENT.get(sub), sub,
+                  selection_reason(k, meta, result), meta["counts"].get(k), m["symbol"], k]
+        sh.set_row(i, 46)
+        for j, value in enumerate(values):
+            fill = (2 if roles[k] == "Selected" else 4) if j == 1 else i % 2
+            write(sh, i, j, value, style(fill, wrap=True))
+    for i, (k, name) in enumerate(external.items(), len(keys) + 4):
+        sh.set_row(i, 46)
+        sh.write_row(i, 0, [name, "Excluded", "External", "—", None, None,
+                     "External reference excluded from Bloomberg requests.", None, None, k], style(4, wrap=True))
+    sh.autofilter(3, 0, len(keys) + len(external) + 3, 9)
+
     sh = setup(
         "Coverage",
         "Coverage    /    selected, optional and reference",
@@ -1300,7 +1400,7 @@ def workbook(path, meta, result, first, equal):
         par = kc.PARENT.get(k)
         f = result["ledger"].get(k)
         dates = scores[k].dropna() if k in scores else None
-        role = "Selected" if k in kc.LEAVES else "Monitor" if f is not None else "Reference"
+        role = roles[k]
         sh.set_row(i, 30)
         if f is not None:
             sh.write_url(
@@ -1378,7 +1478,7 @@ def workbook(path, meta, result, first, equal):
         "Method",
         "Construction notes",
         [28, 40, 40, 40],
-        f"History uses {result['lookback']} monthly or {4 * result['lookback']} weekly inputs. Weights use {result['lookback']} prior months with at least {min(kc.WEIGHT_WARMUP, result['lookback'])} valid changes. Smooth {result['smooth']} mo. Cap ±{result['cap']}.",
+        f"History uses {result['lookback']} monthly or {4 * result['lookback']} weekly inputs. Weight SD uses {result['lookback']} prior months. Indicator weight cap {kc.INDICATOR_WEIGHT_CAP:.0%}. Smooth {result['smooth']} mo. Score cap ±{result['cap']}.",
     )
     for i, (rule, note) in enumerate(guide(), 3):
         sh.set_row(i, 56)
@@ -1444,14 +1544,14 @@ footer{padding:20px 0 40px;color:var(--mut);font-size:12px}
 <nav id=nav></nav></div></header>
 <main><div class=toolbar>
 <label><small>Release basis</small><select id=tier><option value=both>A + B · revised warm-up</option><option value=dated>A + B · dated only</option><option value=a>A only · first prints</option></select></label>
-<label><small>Indicator weights</small><select id=method><option value=vol>Inverse volatility</option><option value=equal>Equal</option></select></label>
+<label><small>Indicator weights</small><select id=method><option value=vol>Inverse SD · 50% cap</option><option value=equal>Equal comparison</option></select></label>
 <label><small>History · mo</small><input title="History sets both the z-score and weight windows. Volatility always uses monthly score changes." type=number id=window min=12 max=120></label>
 <label><small>Smooth · mo</small><input type=number id=smooth min=1 max=12></label>
 <label><small>Cap · ± z</small><input type=number id=cap min=1 max=100></label>
-<label><small>Chart start</small><input id=from type=date></label>
-<label><small>As of</small><select id=asof></select></label><span class=grow></span>
+<label><small>Chart start</small><input id=from type=date title="Display only. Change History to adjust the rolling window."></label>
+<label><small>As of</small><select id=asof title="Move the cutoff for releases and weights. History sets the window length."></select></label><span class=grow></span>
 <button onclick="downloadCSV()">Save CSV</button><button onclick="location.reload()">Reset</button>
-</div><div id=content></div><details class=box><summary>How to read the scores &nbsp; / &nbsp; data limits</summary><div id=docs class=docs></div></details>
+</div><p id=windowNote style="margin-bottom:12px" aria-live="polite"></p><div id=content></div><details class=box><summary>How to read the scores &nbsp; / &nbsp; data limits</summary><div id=docs class=docs></div></details>
 <footer>Internal research &nbsp; · &nbsp; Bloomberg Desktop &nbsp; · &nbsp; The latest month may be incomplete. Dashboard edits stay in this browser session.</footer></main>
 <script>__PLOT__</script><script>
 const P=__PAYLOAD__, $=id=>document.getElementById(id),put=(id,html)=>$(id).innerHTML=html;
@@ -1491,10 +1591,10 @@ function isGap(key,previous,ref,weekly,quarter){
  const size=quarter?3:1;
  return Math.floor(month(ref)/size)-Math.floor(month(previous)/size)!==1
 }
-const weightMinimum=()=>Math.min(hist,P.weightWarmup);
+const riskCounts={};
 function weightNote(){
  if($('method').value==='equal')return 'Equal weights across selected indicators with valid scores in each eligible subgroup.';
- return 'Inverse volatility uses the prior '+hist+' months of score changes, excluding the current month. Each eligible indicator needs '+weightMinimum()+' valid changes and a positive SD. Otherwise its subgroup uses equal weights. Pairs split 50/50.'
+ return 'Inverse SD uses valid monthly score changes in the prior '+hist+' months. Each weight is capped at '+pct(P.weightCap)+' and any excess is redistributed proportionally. One eligible indicator receives 100%. A missing or zero SD cannot be used to compare indicators.'
 }
 function calculateLeaf(key,rows){
  const {weekly,quarter,window,minimum}=sampleRule(key),span=weekly?smoothing*4:quarter?1:smoothing;
@@ -1518,22 +1618,31 @@ function calculateLeaf(key,rows){
  datesIdx[key]=dates.map(t=>{while(j+1<log.length&&log[j+1].day<=t)j++;return j>=0&&dateNum(t)-dateNum(log[j].day)<=age?j:-1});
  let vals=datesIdx[key].map(i=>log[i]?.score??null);series[key]=vals;
  let moves=vals.map((v,i)=>sub(v,vals[i-1]));
- risk[key]=vals.map((_,i)=>stats(moves.slice(Math.max(0,i-hist),i),weightMinimum())[1]);
+ riskCounts[key]=[];
+ risk[key]=vals.map((_,i)=>{
+  const sample=moves.slice(Math.max(0,i-hist),i).filter(finite);
+  riskCounts[key][i]=sample.length;
+  return stats(sample,2)[1]
+ });
 }
 function allocate(keys,i){
- let flat=()=>Object.fromEntries(keys.map(k=>[k,1/keys.length]));
- if(keys.length<=2)return [flat(),keys.length===1?'Single':'Pair 50/50'];
- if($('method').value==='equal')return [flat(),'Equal'];
- if(keys.some(k=>!(risk[k][i]>1e-10)))return [flat(),'Equal warm-up'];
- let rem=keys.slice(),w={},left=1;
- while(rem.length){
- let factor=left/rem.reduce((u,k)=>u+1/risk[k][i],0);
- let over=rem.filter(k=>factor/risk[k][i]>.4);
- if(!over.length){for(let k of rem)w[k]=factor/risk[k][i];break}
- for(let k of over){w[k]=.4;left-=.4}
- rem=rem.filter(k=>!over.includes(k))
+ const equal=$('method').value==='equal';
+ if(keys.length===1)return {[keys[0]]:1};
+ const raw={};
+ for(const k of keys){
+  if(equal)raw[k]=1;
+  else if(finite(risk[k][i])&&risk[k][i]>1e-10)raw[k]=1/risk[k][i]
  }
- return [w,'Inverse SD']
+ const valid=Object.keys(raw);
+ if(!valid.length)return {};
+ const total=valid.reduce((v,k)=>v+raw[k],0);
+ const w=Object.fromEntries(valid.map(k=>[k,raw[k]/total]));
+ const largest=valid.reduce((a,b)=>raw[b]>raw[a]?b:a);
+ if(valid.length>1&&w[largest]>=P.weightCap){
+  const others=valid.filter(k=>k!==largest).reduce((v,k)=>v+raw[k],0);
+  for(const k of valid)w[k]=k===largest?P.weightCap:(1-P.weightCap)*(raw[k]/others)
+ }
+ return w
 }
 function compute(){
  hist=+$('window').value;smoothing=+$('smooth').value;limit=+$('cap').value;first=$('tier').value==='a';
@@ -1545,16 +1654,24 @@ function compute(){
  for(let i=0;i<dates.length;i++){
  let at=k=>series[k]?.[i], ok=k=>finite(at(k)),within={};
  for(let s of subs){
- let keys=active[s].filter(ok),n=active[s].length;
- if(keys.length<Math.max(n===1?1:2,Math.ceil(n/2)))continue;
- let [w,r]=allocate(keys,i);rules[s][i]=r;within[s]=Object.values(w);
+ const w=allocate(active[s].filter(ok),i),keys=Object.keys(w);
+ if(!keys.length)continue;
+ rules[s][i]=$('method').value==='equal'?'Equal':'Inverse SD';
+ within[s]=keys;
  series[s][i]=keys.reduce((v,k)=>{weights[k][i]=w[k];return v+at(k)*w[k]},0)
  }
  for(let g of groups){
- let ss=Object.keys(P.tree[g]).filter(ok),n=ss.reduce((u,s)=>u+within[s].length,0);
- if(n<2)continue;
- let [a,b]=ss,x=1;
- if(b)x=n===2?.5:Math.max(1-.4/Math.max(...within[b]),Math.min(.4/Math.max(...within[a]),budget[a]/(budget[a]+budget[b])));
+ const branches=Object.keys(P.tree[g]),ss=branches.filter(ok);
+ const n=ss.reduce((u,s)=>u+within[s].length,0);
+ const selected=branches.reduce((u,s)=>u+active[s].length,0);
+ if(!ss.length||n<Math.min(2,selected))continue;
+ const [a,b]=ss;
+ let x=1;
+ if(b){
+  const peak=s=>Math.max(...within[s].map(k=>weights[k][i]));
+  const lower=1-P.weightCap/peak(b),upper=P.weightCap/peak(a);
+  x=Math.max(lower,Math.min(upper,budget[a]/(budget[a]+budget[b])));
+ }
  weights[a][i]=x;if(b)weights[b][i]=1-x;
  series[g][i]=ss.reduce((v,k)=>v+at(k)*weights[k][i],0)
  }
@@ -1695,7 +1812,7 @@ function historyDetail(){
    const used=finite(t?.mu)&&finite(t?.sd);
    const range=used?t.range:'—';
    const status=historyStatus(k,t);
-   rows.push('<tr><td>'+button(k)+'</td><td>'+g+'</td><td>'+names[k].freq+'</td><td>'+window+'</td><td>'+minimum+'</td><td>'+(t?.n??'—')+'</td><td class="selected">'+(used?t.n:'—')+'</td><td>'+range+'</td><td>'+(used?t.warmN:'—')+'</td><td>'+num(t?.mu,4)+'</td><td>'+num(t?.sd,4)+'</td><td>'+status+'</td></tr>')
+   rows.push('<tr><td>'+button(k)+'</td><td>'+g+'</td><td>'+names[k].freq+'</td><td>'+window+'</td><td>'+minimum+'</td><td>'+(t?.n??'—')+'</td><td class="selected">'+(used?t.n:'—')+'</td><td>'+range+'</td><td>'+(used?t.warmN:'—')+'</td><td>'+num(t?.mu,4)+'</td><td>'+num(t?.sd,4)+'</td><td>'+fmt(t?.z,4)+'</td><td>'+num(risk[k][asof],4)+'</td><td>'+pct(weights[k][asof])+'</td><td>'+status+'</td></tr>')
   }
  }
  const dc=entry('DC'),rule=sampleRule('DC');
@@ -1706,8 +1823,8 @@ function historyDetail(){
  '<p>Each indicator uses its own prior transformed inputs. The current input is excluded. Groups combine indicator scores without another z-score.</p>'+
  '<div class=note><b>AI infrastructure</b> &nbsp; '+dcText+'</div>'+
  '<p style="margin-top:10px"><b>Minimum history</b> &nbsp; Other monthly indicators need '+hist+' inputs and weekly indicators need '+hist*4+'. None needs one dated reading. Chg and Pct need two. Below the minimum or with zero SD, the indicator has no score. Eligible peers split the weight if subgroup coverage is sufficient.</p>'+
- table(['Indicator','Group','Frequency','Target','Minimum','In window','Used','Input periods','Revised¹','Mean','Sample SD','Status'],rows)+
- '<p style="margin-top:10px">Counts refer to inputs. Input periods show the first and last reference periods used. Gaps are possible. Mean and SD use transformed units. A full window describes history length only.</p>'+
+ table(['Indicator','Group','Frequency','Target','Minimum','In window','Used','Input periods','Revised¹','Input mean','Input SD','Raw z','Score change SD','Local weight','Status'],rows)+
+ '<p style="margin-top:10px">Counts refer to inputs. Input periods show the first and last reference periods used. Gaps are possible. Input mean and SD use transformed units. Score change SD is the volatility used for inverse weighting.</p>'+
  '<p style="margin-top:6px">¹ Revised counts extra older inputs used only for the mean and SD. B observations are tracked separately. If earlier history is allowed, an indicator can qualify with fewer dated releases. '+weightNote()+'</p></section>'
 }
 function coverageTable(){
@@ -1741,7 +1858,7 @@ function coverageTable(){
  table(['Measure','Any score','Months','All branches','All selected inputs','Live / selected','Mean & SD · inputs × observations','B inputs'],rows)+
  '<div class=note><b>How to compare dates</b> &nbsp; All branches means six groups for Overall, five for Overall ex AI and both subgroups for each group. All selected inputs is a separate test requiring every selected indicator to contribute. A break indicates missing coverage.</div>'+
  '<p style="margin-top:12px">The shaded column shows how many active indicators use each history length. For example, 2 × 60 monthly means two indicators each use 60 previous monthly inputs. B inputs use revised data on own or parent dates. The last month may be incomplete.</p>'+
- '<p style="margin-top:9px"><b>AI infrastructure</b> &nbsp; '+ai.join(' &nbsp; / &nbsp; ')+'. These are the first available component scores. Two active inputs are required for the group. All three are B proxies. Data centers can start with '+Math.min(hist,24)+' prior changes. Missing groups receive no allocation.</p></section>'+historyDetail()
+ '<p style="margin-top:9px"><b>AI infrastructure</b> &nbsp; '+ai.join(' &nbsp; / &nbsp; ')+'. These are the first available component scores. Two active inputs are required when multiple indicators are selected. All three are B proxies. Data centers can start with '+Math.min(hist,24)+' prior changes. Missing groups receive no allocation.</p></section>'+historyDetail()
 }
 function fullHistory(){
  $('from').value=P.start;$('asof').value=String(dates.length-1);render()
@@ -1801,7 +1918,7 @@ function detail(k){
  if(!t){put('details','No eligible release for this basis and date.');return}
  let notes=(t.tier==='B'?(t.parent===k?'B · Revised value on its own release date. ':'B · Revised observation with a parent date from '+label(t.parent)+'. '):t.tier==='A-derived'?'Derived from two same-period first prints. ':'A · Bloomberg dated print. ')+(entry(k)?'':'The most recent observation has expired. ');
  put('details','<h2>'+esc(names[k].symbol)+' &nbsp; / &nbsp; '+t.day+'</h2><p>'+esc(notes)+' Mean and SD require '+(sampleRule(k).minimum===sampleRule(k).window?sampleRule(k).window:sampleRule(k).minimum+' to '+sampleRule(k).window)+' prior '+names[k].freq.toLowerCase()+' inputs. '+(finite(t.mu)?'Used '+t.n+' inputs from '+t.range+'. ':'')+historyStatus(k,entry(k))+'.</p>'+
- metrics([['Reading',num(t.x)],['Prior',num(t.last)],['Z input · '+P.transforms[k],fmt(t.d,5)],['Prior inputs',t.n],['Extra revised',t.warmN],['Past mean',num(t.mu)],['Past SD',num(t.sd)],['Raw z',fmt(t.z,4)],['Sign',P.negative.includes(k)?'−1':'+1'],['Capped',fmt(t.score,4)]])+
+ metrics([['Reading',num(t.x)],['Prior',num(t.last)],['Z input · '+P.transforms[k],fmt(t.d,5)],['Prior inputs',t.n],['Extra revised',t.warmN],['Past mean',num(t.mu,5)],['Past SD',num(t.sd,5)],['Raw z',fmt(t.z,4)],['Sign',P.negative.includes(k)?'−1':'+1'],['Capped',fmt(t.score,4)],['Prior changes',riskCounts[k][asof]],['Score change SD',num(risk[k][asof],5)],['Local weight',pct(weights[k]?.[asof])]])+
  table(['Release day','Period','Tier','Value','Previous','Z input','Prior n','Extra revised','Mean','SD','Raw z','Smooth','Score'],items.slice().reverse().map(u=>'<tr><td>'+u.day+'</td><td>'+u.ref+'</td><td>'+u.tier+'</td>'+[u.x,u.last,u.d,u.n,u.warmN,u.mu,u.sd,u.z,u.sm,u.score].map(v=>'<td>'+num(v,4)+'</td>').join('')+'</tr>')))
 }
 function tree(){
@@ -1848,13 +1965,18 @@ function basket(){
  let content=groups.map(g=>'<div class="box basket"><div class="row between"><h2>'+button(g)+'</h2><strong>'+fmt(latest(g))+'</strong></div>'+
  table(['Use','Subgroup','Indicator / ticker','Indicator Index Used','Actual release date','Initial value','First own release<br>with initial value','Basis','Score','Local wt','Impact'],Object.keys(P.tree[g]).flatMap(s=>pool[s].map(k=>{
  const t=entry(k);
- return '<tr><td><input aria-label="'+esc(label(k))+'" type=checkbox onchange="toggle(\''+s+'\',\''+k+'\',this.checked)" '+(active[s].includes(k)?'checked':'')+'></td><td>'+button(s)+'<p>'+esc(rules[s]?.[asof]||'Insufficient coverage')+'</p></td><td>'+button(k)+'<p>'+esc(names[k].symbol)+'</p><p>'+P.transforms[k]+'</p>'+proxyBadge(k)+'</td>'+evidence(k)+'<td>'+(t?.tier||'—')+(t?'<p>'+t.day+'</p>':'')+'</td>'+cell(latest(k))+'<td>'+pct(weights[k]?.[asof])+'</td>'+cell(impact[k]?.[asof],4)+'</tr>'
+ return '<tr><td><input aria-label="'+esc(label(k))+'" type=checkbox onchange="toggle(\''+s+'\',\''+k+'\',this.checked)" '+(active[s].includes(k)?'checked':'')+'></td><td>'+button(s)+'<p>'+esc(!active[s].includes(k)?'Not selected':!finite(latest(k))?'No score':!finite(weights[k]?.[asof])?'SD unavailable':rules[s][asof])+'</p></td><td>'+button(k)+'<p>'+esc(names[k].symbol)+'</p><p>'+P.transforms[k]+'</p>'+(P.alternatives[k]&&!defaults[s].includes(k)?'<p><b>Default off.</b> '+esc(P.alternatives[k])+'</p>':'')+proxyBadge(k)+'</td>'+evidence(k)+'<td>'+(t?.tier||'—')+(t?'<p>'+t.day+'</p>':'')+'</td>'+cell(latest(k))+'<td>'+pct(weights[k]?.[asof])+'<p title="Valid adjacent monthly score changes in the prior window">'+riskCounts[k][asof]+'/'+hist+' changes</p></td>'+cell(impact[k]?.[asof],4)+'</tr>'
  })) )+'</div>').join('');
- put('content','<p class=note>'+weightNote()+'</p>'+basisGuide()+'<p><b>Chg</b> = current − previous &nbsp; · &nbsp; <b>Pct</b> = current / previous − 1 &nbsp; · &nbsp; <b>None</b> = use the reported change directly</p>'+content)
+ const total=subs.flatMap(s=>pool[s]).length,selected=subs.flatMap(s=>active[s]);
+ const used=selected.filter(k=>finite(effective[k]?.[asof])).length;
+ put('content','<div class=note><b>'+selected.length+' of '+total+' selected · '+used+' contributing</b><p>Defaults favor real measures, then YoY over MoM. Headline and core prices are separate. Manual selections may overlap.</p><p>'+weightNote()+'</p></div>'+basisGuide()+'<p><b>Chg</b> = current − previous &nbsp; · &nbsp; <b>Pct</b> = current / previous − 1 &nbsp; · &nbsp; <b>None</b> = use the reported change directly</p>'+content)
 }
 function render(){
  asof=+$('asof').value;chartStart=$('from').value||P.start;if(chartStart<P.start)$('from').value=chartStart=P.start;
  if(chartStart>=dates[asof]){$('from').value=chartStart=dates[Math.max(P.begin,asof-59)]}
+ const period=dates[Math.max(0,asof-hist)].slice(0,7)+' to '+dates[asof-1].slice(0,7);
+ const weightInfo=$('method').value==='equal'?'Equal weight comparison':'Weight SD uses monthly score changes from '+period;
+ $('windowNote').textContent='As of '+dates[asof]+' · '+hist+' months of history · '+weightInfo+' · Chart start affects the display only.';
  const edits=subs.reduce((n,s)=>n+pool[s].filter(k=>active[s].includes(k)!==defaults[s].includes(k)).length,0);
  put('source','Inputs through '+P.end+(P.partial?' · partial month':'')+(edits?' · Custom basket ('+edits+(edits===1?' edit)':' edits)'):''));
  put('nav',['Overview','Attribution','Basket editor','Score history'].map(n=>'<button class="'+(n===page?'active':'')+'" onclick="navigate(\''+n+'\')">'+n+'</button>').join(''))
@@ -1894,9 +2016,9 @@ def dashboard(path, meta, result):
     help_text = {
         "AI Infrastructure": "B only. Semiconductor and computer production are broad hardware proxies. Only data centers can start with a shorter window. See Score history for actual counts.",
         "Non-AI Investment": "Industrial and residential each start at 50%. Building permits, starts and housing demand live under Residential. Broad capital goods may include some technology investment.",
-        "Inflation": "Higher readings indicate stronger price pressure relative to history. The sign reverses only in the contribution to Overall.",
-        "Income": "Two of three default indicators use AHE MoM. Real and nominal wages overlap. Transfers affect personal income.",
-        "Wages": "Both default inputs use the same hourly earnings growth. Real wages subtract CPI inflation.",
+        "Inflation": "Headline and core CPI and PCE use YoY rates by default. Higher price pressure subtracts from Overall.",
+        "Income": "Real personal income and real hourly pay each have half the default income budget. Transfers affect income.",
+        "Wages": "The default real wage proxy subtracts CPI MoM from private hourly earnings MoM. Both nominal horizons are optional.",
         "Saving": "A higher saving-rate score indicates a larger increase in saving. It is shown for reference only.",
     }
     historical = {k: kc.warm_inputs(k, seed) for k, seed in result["seeds"].items()}
@@ -1912,12 +2034,13 @@ def dashboard(path, meta, result):
         proxies=PROXY_GUIDE,
         proxySources=PROXY_SOURCES,
         transforms=kc.TRANSFORMS,
+        alternatives=ALTERNATIVES,
         seedDates={k: values.index.tolist() for k, values in historical.items()},
         seeds={k: values.tolist() for k, values in historical.items()},
         meta={key: meta["series"][key] for key in events},
         tree=kc.TREE,
         negative=sorted(kc.NEGATIVE),
-        weightWarmup=kc.WEIGHT_WARMUP,
+        weightCap=kc.INDICATOR_WEIGHT_CAP,
         help=help_text,
         guide=guide(),
         controls=dict(window=result["lookback"], smooth=result["smooth"], cap=result["cap"]),

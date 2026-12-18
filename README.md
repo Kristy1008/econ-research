@@ -14,7 +14,7 @@ Use 64-bit Python 3.12 on a signed-in Bloomberg Desktop workstation. You can als
 | --- | --- | --- |
 | [pull_data.py](pull_data.py) | [Three Excel and Parquet pairs](#reusable-data-from-pull_datapy) | Open the files in `data/` to reuse the histories in other projects. |
 | [pull_data.py](pull_data.py) | `data/us_activity/YYYY-MM-DD/US_Release_Data.xlsx` | **Basket** lists candidates. **Releases** separates reference periods, announcement dates, values and release basis. **Reference history** can contain revisions. |
-| [main.py](main.py) | `US_Composite.xlsx` | **Summary** shows Overall and Overall ex AI in columns B and C. **Trend** compares sign reversals and trailing three-month averages. **Tree** traces weights and contributions. **Prints** shows the calculations. |
+| [main.py](main.py) | `US_Composite.xlsx` | **Summary** shows Overall and Overall ex AI in columns B and C. **Selection** compares the original review to the current defaults and explains exclusions. **Trend** compares sign reversals and trailing three-month averages. **Tree** traces weights and contributions. **Prints** shows the calculations. |
 | [main.py](main.py) | `US_Composite.html` | Open **Overview** and drill down. **Basket editor** changes the browser scenario only. |
 | [dashboard.py](dashboard.py) | `data/Indicator_Explorer.html` | Compare saved monthly scores and raw indicators with the S&P 500, earnings, valuation, GDP or another series. |
 

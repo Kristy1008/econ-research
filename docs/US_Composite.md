@@ -5,8 +5,15 @@ Use Python 3.12 on Windows, install requirements.txt and Bloomberg's Python SDK 
 1. Run pull_data.py. It reads the Bloomberg definitions from Economic_Indicator_Review.xlsx. Every Bloomberg row is requested or read from cache regardless of selection. The external ChatGPT series is excluded. Saved histories are reused. The cutoff defaults to the prior weekday and config.yml controls the date range. To replace same-day cached observations explicitly use python pull_data.py --refresh.
 2. Run or debug main.py. It reads the last completed local bundle and never connects to Bloomberg. It creates US_Composite.html and US_Composite.xlsx next to main.py. If a report is open and locked, main.py saves a timestamped copy and prints its path.
 3. Run dashboard.py to compare the saved scores and market series in data/Indicator_Explorer.html.
-4. In Excel, open Summary. Column A contains actual as-of dates. B is Overall, C is Overall ex AI, D through I show the six groups and J through U show the 12 subgroups. The 32 selected indicators follow in basket order. Other series appear last for comparison. Click an underlined heading for the two charts or open Tree for the weights. Change and Acceleration match the Summary columns. These tabs contain Excel formulas with saved results. Weights and Impact show allocations at each depth. A only excludes revised B history, and Equal changes the bottom-level weight rule.
+4. In Excel, open Summary. Column A contains actual as-of dates. B is Overall, C is Overall ex AI, D through I show the six groups and J through U show the 12 subgroups. The selected indicators follow in basket order. Selection compares the original review to the current basket, including optional inputs and reference series. Other series appear last for comparison. Click an underlined heading for the two charts or open Tree for the weights. Change and Acceleration match the Summary columns. These tabs contain Excel formulas with saved results. Weights and Impact show allocations at each depth. A only excludes revised B history, and Equal changes the bottom-level weight rule.
 5. In the HTML Overview, select a group, a subgroup and an indicator. The left plot shows the score and an optional comparison. The right plot shows the monthly change as a line and acceleration as bars. The same controls work at all four levels. Use Other series to inspect additional readings. Basket editor updates Overview and Attribution immediately. The header shows how many selections differ from the default basket. Reloading the HTML or choosing Reset restores the defaults. The Excel snapshot stays unchanged.
+
+## Checking a rolling window in HTML
+
+- **As of** moves the cutoff. The dashboard computes each dated snapshot when it loads and when the settings change. A release can remain current across several snapshots. Its z-score only changes when the input or the settings change.
+- **History · mo** changes both calculations. For example, changing 60 to 36 uses 36 previous monthly inputs or 144 weekly inputs for each z-score. It rebuilds the score histories, then estimates weight volatility from valid monthly score changes in the preceding 36 months, excluding the cutoff month.
+- **Chart start** limits the displayed date range and chart statistics. It never shortens the estimation sample.
+- **Score history** shows the input mean, input SD, raw z, SD of monthly score changes and local weight together. A rolling estimate can change while a capped weight stays the same. The Excel report retains its original settings.
 
 ## Comparing the two totals
 
@@ -14,7 +21,22 @@ Overall ex AI excludes the entire AI Infrastructure branch. It preserves the oth
 
 Overview opens with both totals. Select Overall ex AI for its own group weights and contributions. The **3-month mean** option changes the score chart only. The toolbar smoothing control changes the model inputs. Excel **Trend** includes both monthly scores, their trailing three-snapshot means and indicators for opposite signs in adjacent observations. A zero is not a sign reversal. A gap breaks the comparison. The last observation may be a partial month. The Excel rate uses visible rows after filtering. The HTML compares pairs within the selected chart range. Tree, Weights and Impact retain the original Overall denominator.
 
-The default Income group includes two related wage series. HourlyMoM is AHE growth and real_wage_proxy subtracts CPI growth from the same AHE input. Interpret the wage branch as two views of one release.
+## Default selection
+
+The broad basket selects 62 of 73 candidates. The review workbook remains the source of pull definitions. Its Stage 1 Include votes record the earlier research proposal. The current defaults are the first ID string for each subgroup in TREE. Excel Selection compares the two. Monitor rows have dated scores for comparison. Reference rows have no eligible composite input. One external series stays outside Bloomberg requests.
+
+| Group | Selected | Default treatment |
+| --- | ---: | --- |
+| AI Infrastructure | 3 | Two output series and data center construction, all B |
+| Non-AI Investment | 24 | All 17 industrial and 7 residential candidates |
+| Consumption | 11 | Real PCE, retail, vehicle sales, credit and surveys |
+| Income | 2 | Real personal income and real hourly pay proxies, half each |
+| Employment | 13 | Hiring, hours and slack, including openings and quits |
+| Inflation | 9 | Headline and core CPI and PCE YoY, plus five upstream price measures |
+
+Choose real growth over nominal growth first. Within the same measure and price basis prefer YoY to MoM. Real hourly pay is available here as a MoM proxy, so both nominal pay horizons are optional. Monthly CPI, PCE prices, income and wages still enter the real proxies. The model standardizes reported growth directly. Langer is historical and the weekly ADP series lacks enough history in the original pull. Both remain available for manual review.
+
+Headline and core prices have different coverage. The same applies to the three retail sales definitions, payroll subsets and survey expectations versus overall sentiment. These series overlap. Inverse volatility does not remove their common exposure. Short histories can produce less stable estimates of volatility. The Equal worksheet is a separate comparison. Check Tree for the rule and Coverage for dated inputs.
 
 ## Release basis and proxies
 
@@ -66,7 +88,7 @@ Use separate Bloomberg reference rows and require a matching announcement-day va
 - [Permits for September and October 2013](https://www.census.gov/construction/nrc/pdf/newresconst_201310.pdf) were reported on November 26. [New home sales](https://www.census.gov/construction/nrs/pdf/newressales_201310.pdf) were reported on December 4. The latter labels September revised, so that observation is B.
 - The [January](https://www.census.gov/construction/nrc/pdf/newresconst_202510.pdf), [February](https://www.census.gov/construction/nrc/pdf/newresconst_202512.pdf) and [April 2026](https://www.census.gov/construction/nrc/pdf/newresconst_202603.pdf) reports identify prior permit months as revised. Admit those months as B only when default and preliminary stage events match the same day for the two adjacent months. The A-only calculation leaves the affected changes blank.
 - [November 20 claims bulletin](https://www.dol.gov/sites/dolgov/files/OPA/newsreleases/ui-claims/20251509.pdf). Bloomberg groups eight CCSA weeks ending September 19 through November 7, 2025 on that date. ICSA covers September 26 through November 14. Earlier weekly records rely on the Bloomberg period view. There is no separate confirmation for each vintage.
-- The optional [MBA purchase index](https://www.mba.org/news-and-research/newsroom/news/2026/12/16/mortgage-applications-decrease-in-latest-mba-weekly-survey) uses MBAVPRCH levels with same-week MBAVCHNG announcement dates as B. It is off by default. The market change is retained separately for reference. TIC and the trade balance use the published flow directly.
+- The [MBA purchase index](https://www.mba.org/news-and-research/newsroom/news/2026/12/16/mortgage-applications-decrease-in-latest-mba-weekly-survey) uses MBAVPRCH levels with same-week MBAVCHNG announcement dates as B. It is on by default. The market change is retained separately for reference. TIC and the trade balance use the published flow directly.
 
 - [BLS employment release on December 16, 2025](https://www.bls.gov/news.release/archives/empsit_12162025.htm) covers October and November payrolls. October household unemployment remains absent.
 - [BEA release on January 22, 2026](https://www.bea.gov/news/2026/personal-income-and-outlays-october-and-november-2025) covers October and November income and spending. Other exceptions include [March 2019](https://www.bea.gov/news/2019/personal-income-and-outlays-december-2018-personal-income-january-2019) and [April 2019](https://www.bea.gov/news/2019/personal-income-and-outlays-march-2019).
@@ -83,7 +105,7 @@ Select Score history or scroll below Overall in Overview. A clickable date range
 
 ## Minimum history
 
-The mean and sample SD use only earlier transformed inputs. With the default 60 setting, monthly indicators need 60 prior inputs and weekly indicators need 240. Only data center construction can start after 24 prior monthly changes. Its window grows to the target. If the target is below 24 the smaller target applies. Without earlier revised history, 24 prior changes plus the current change require 26 readings. Insufficient history or a zero SD leaves the score blank. An eligible subgroup redistributes the weight among its remaining active members. The 36-change minimum for inverse-volatility weights is separate.
+The mean and sample SD use only earlier transformed inputs. With the default 60 setting, monthly indicators need 60 prior inputs and weekly indicators need 240. Only data center construction can start after 24 prior monthly changes. Its window grows to the target. If the target is below 24 the smaller target applies. Without earlier revised history, 24 prior changes plus the current change require 26 readings. Insufficient history or a zero SD leaves the score blank. An eligible subgroup redistributes the weight among its remaining active members. Weight estimation uses the available monthly score changes in the chosen window.
 
 ## Choosing the history basis
 
@@ -107,7 +129,10 @@ At the last stop, trace shows the group, subgroup and indicator on one path. Its
 
 * The six groups start with equal budgets. Higher inflation means hotter prices. It enters Overall with a minus sign. Activity shows the growth groups alone. Coverage can change over time.
 * Non-AI Investment splits Industrial and Residential evenly. Orders are broad proxies and may include tech activity. Consumption combines Spending and Confidence. Income has its own group. Saving appears among the additional series.
-* Within a subgroup, weights use the inverse SD of prior monthly score changes. History sets the trailing window for both z-scores and volatility. For weights, count only valid monthly changes in the preceding window, excluding the current month. Require 36 changes or the full window if shorter. Missing adjacent months leave a gap. If any active indicator lacks enough changes or has zero SD, its subgroup uses equal weights. Adding or removing an indicator recalculates the shares each month among selected members with a score. Chart start changes the display only. See Method for limits, group caps, publication timing and short histories.
+* Within a subgroup, normalize the reciprocals of the sample SDs of monthly score changes. Use only prior changes within the selected calendar window. Skip gaps and never bridge missing months. A missing score removes both adjacent changes. For example, a 24-month window can supply 22 usable changes. There is no switch to equal weighting when a series has a short history.
+* One scored input receives 100% of the subgroup. When comparing inputs, require a positive SD estimated from at least two changes. Omit an input with unavailable or zero SD and normalize over those eligible. If none qualify the subgroup is blank. A sole eligible input receives 100%.
+* The indicator cap is 50%. If a raw share exceeds it, allocate 50% to that input and split the rest in proportion to the other inverse SDs. Two eligible inputs therefore receive 50% each. For example, uncapped shares of 60%, 30% and 10% become 50%, 37.5% and 12.5%. The score cap in the toolbar is separate.
+* A group with multiple selections requires at least two contributing inputs. With only one selected in the entire group, it can receive 100%. Keep subgroup budgets whenever possible, adjusting them to keep each indicator within 50% of its multi-input group. Adding or removing an indicator recomputes weights for each month. Chart start changes the display only.
 * A is a dated Bloomberg first release or a measure derived from two dated releases. B uses revised values on same-period report dates. AI is B-only. Data centers use a provisional minimum of 24 prior changes because separate coverage starts in 2024. No score is imputed for absent periods.
 
 The group definitions are in TREE at the top of key_calculations.py. Each tuple contains a relative budget, selected IDs and optional IDs. The HTML Basket editor is a temporary membership sandbox. The model output code is in output.py. Keep data and rendered files internal.
