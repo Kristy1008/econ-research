@@ -247,6 +247,11 @@ def keyed(rows, field):
 # Multi-period initial reports confirmed in the agency archive (see docs/Stage1.md).
 # No date is manufactured here. Each member must supply this date via ECO_RELEASE_DT.
 BULLETINS = {
+    # Census NRS initial estimates for adjacent months. Both Bloomberg
+    # reference rows must share the date and the later print must match.
+    '2026-01-13': (('HSN1F',), ('2025-09', '2025-10')),
+    '2026-02-20': (('HSN1F',), ('2025-11', '2025-12')),
+    '2026-05-05': (('HSN1F',), ('2026-02', '2026-03')),
     '2025-12-23': (('ip_mom',), ('2025-10', '2025-11')),
     '2026-01-21': (('construction_mom',), ('2025-09', '2025-10')),
     '2026-02-27': (('construction_mom',), ('2025-11', '2025-12')),

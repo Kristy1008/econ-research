@@ -1,5 +1,6 @@
 # The review workbook defines the series, tickers, fields and groups.
-# The start date limits wide exports only. Charts use all accessible history.
+# start_date sets the first score snapshot. Earlier history supports normalization.
+# auto uses the previous weekday. Set a past YYYY-MM-DD for a fixed cutoff.
 start_date: 2006-01-01
 end_date: auto
 output_dir: data

@@ -1,4 +1,4 @@
-"""Local environment setup shared by the four entry points."""
+"""Local environment setup shared by the workstation scripts."""
 from importlib.util import find_spec
 from pathlib import Path
 import subprocess
@@ -11,7 +11,7 @@ BLOOMBERG_INDEX = 'https://blpapi.bloomberg.com/repository/releases/python/simpl
 
 def ensure_packages(offline):
     """Prefer an already provisioned interpreter. Bootstrap only inside this checkout."""
-    required = ['pandas', 'pyarrow', 'yaml', 'xlsxwriter', 'openpyxl', 'plotly']
+    required = ['numpy', 'pandas', 'pyarrow', 'yaml', 'xlsxwriter', 'openpyxl', 'plotly']
     if not offline:
         required.append('blpapi')
     if all(find_spec(module) is not None for module in required):

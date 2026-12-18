@@ -1,6 +1,7 @@
-pandas>=2.1,<4
+pandas>=2.2,<4
 pyarrow>=14
 PyYAML>=6
 XlsxWriter>=3.1
 openpyxl>=3.1
 plotly>=5.20,<8
+numpy>=1.26
