@@ -247,6 +247,8 @@ def keyed(rows, field):
 # Multi-period initial reports confirmed in the agency archive (see docs/Stage1.md).
 # No date is manufactured here. Each member must supply this date via ECO_RELEASE_DT.
 BULLETINS = {
+    '2013-11-26': (('permits_default',), ('2013-09', '2013-10')),
+    '2013-12-04': (('HSN1F',), ('2013-09', '2013-10')),
     # Census NRS initial estimates for adjacent months. Both Bloomberg
     # reference rows must share the date and the later print must match.
     '2026-01-13': (('HSN1F',), ('2025-09', '2025-10')),
@@ -267,8 +269,12 @@ BULLETINS = {
     '2026-01-09': (('HOUST',), ('2025-09', '2025-10')),
     '2026-02-18': (('HOUST',), ('2025-11', '2025-12')),
     '2026-04-29': (('HOUST',), ('2026-02', '2026-03')),
-    '2025-11-20': (('ICSA',), tuple(str(day.date()) for day in pd.date_range(
-        '2025-09-26', '2025-11-14', freq='7D'))),
+}
+
+# Both series appeared on the same day, but continuing claims lag by one week.
+CLAIMS_BULLETINS = {
+    ('2025-11-20', key): tuple(str(day.date()) for day in pd.date_range(start, periods=8, freq='7D'))
+    for key, start in [('ICSA', '2025-09-26'), ('CCSA', '2025-09-19')]
 }
 # These conservative floors are within the verified parent history. Do not use a
 # proxy after first-print coverage starts, including gaps inside the A history.
@@ -290,6 +296,10 @@ AI_INPUTS = {
 def joint_members(key, pub):
     if key == 'LEImom':
         return set(JOINT.get(pub, ()))
+    if (pub, key) in CLAIMS_BULLETINS:
+        return set(CLAIMS_BULLETINS[pub, key])
+    if key == 'PERMIT' and pub == '2013-11-26':
+        key = 'permits_default'
     names, periods = BULLETINS.get(pub, ((), ()))
     return set(periods) if key in names else set()
 
@@ -312,7 +322,11 @@ def event_rows(catalog, values, end):
                 source = 'Default ACTUAL_RELEASE + durable advance date'
             if joint_members(key, pub):
                 source = 'Joint bulletin + ACTUAL_RELEASE'
-            rows.append([key, ref, pub, value, 'A', source, key])
+            # Census calls the September sales figure revised in the joint report.
+            revised = key == 'HSN1F' and ref[:7] == '2013-09' and pub == '2013-12-04'
+            if revised:
+                source = 'Joint bulletin, revised September figure'
+            rows.append([key, ref, pub, value, 'B' if revised else 'A', source, key])
         if key not in BRIDGES:
             continue
         parent, floor, stop = BRIDGES[key]
@@ -352,7 +366,10 @@ def patch_legacy(catalog, values, folder, end, offline):
     """Old caches rejected all duplicate event dates. Repair only affected slices."""
     cache = folder / '.cache' / 'explorer'
     requests = []
-    for pub, (names, refs) in BULLETINS.items():
+    bulletins = list(BULLETINS.items()) + [
+        (pub, ((key,), refs)) for (pub, key), refs in CLAIMS_BULLETINS.items()
+    ]
+    for pub, (names, refs) in bulletins:
         if pub > end:
             continue
         for k in names:

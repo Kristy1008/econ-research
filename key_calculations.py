@@ -17,7 +17,7 @@ TREE = {
             "capex_mom ism_orders FactoryProd orders_mom",
             "ip_mom TCU construction_mom durable_mom MTIBCHNG MWINCHNG NFIB EMPIRE GACDFSA066MSFRBPHI ism_manufacturing_pmi BACTSAMFRBDAL RCHSINDX CHICAGO",
         ),
-        "Residential": (1, "PERMIT HOUST HSN1F USPHTMOM USHBMIDX", "ETSLTOTL MBA"),
+        "Residential": (1, "PERMIT HOUST HSN1F USPHTMOM USHBMIDX", "ETSLTOTL MBA_purchase"),
     },
     "Consumption": {
         "Spending": (2, "real_pce_mom RetailEx TOTALSA", "retail_mom RetailNoAuto NominalPCE CICRTOT"),
@@ -45,6 +45,7 @@ TREE = {
     },
 }
 NEGATIVE = {"ICSA", "CCSA", "UNRATE", "U6RATE"}
+EX_AI = "Overall ex AI"
 GROUPS = list(TREE)
 SUBS = {s: spec for branch in TREE.values() for s, spec in branch.items()}
 MEMBERS = {s: spec[1].split() for s, spec in SUBS.items()}
@@ -65,16 +66,16 @@ for rule, ids in {
         RetailNoAuto USMMMNCH USPHTMOM capex_mom construction_mom core_cpi_mom
         core_cpi_yoy core_pce_mom core_pce_yoy cpi_mom cpi_yoy durable_mom
         gdp_advance ip_mom orders_mom payroll_change pce_mom pce_yoy
-        real_income_proxy real_pce_mom real_wage_proxy retail_mom
+        real_income_proxy real_pce_mom real_wage_proxy retail_mom TIC Trade
     """,
     "Chg": """
         BACTSAMFRBDAL CFNAI CHICAGO CONF ConsumerExp EMPIRE GACDFSA066MSFRBPHI
         ISMHire ISMPrices LANG MIEXP Michigan NAPMNPRC NFIB RCHSINDX USHBMIDX
         china_headline_pmi ism_manufacturing_pmi ism_orders ism_services_pmi
-        ICSA CCSA CIVPART JTSJOR JTSQUR Saving TCU U6RATE UNRATE AWHAETP TIC Trade
+        ICSA CCSA CIVPART JTSJOR JTSQUR Saving TCU U6RATE UNRATE AWHAETP
     """,
     "Pct": """
-        CPILFESL Chips Computers DC ETSLTOTL HOUST HSN1F PERMIT TOTALSA
+        CPILFESL Chips Computers DC ETSLTOTL HOUST HSN1F PERMIT TOTALSA MBA_purchase
     """,
 }.items():
     for key in ids.split():
@@ -104,7 +105,7 @@ def revised_history(raw, events, meta):
     seeds = {}
     for k, first in events.groupby("id").reference.min().items():
         # No data before the approved start of separate publication.
-        if k not in raw or k in {"Chips", "Computers", "DC", "Saving"}:
+        if k not in raw or k in {"Chips", "Computers", "DC", "Saving", "MBA_purchase"}:
             continue
         freq = meta["series"][k]["freq"]
         step = {"Monthly": "M", "Weekly": "W-SUN", "Quarterly": "Q"}.get(freq)
@@ -127,7 +128,21 @@ def revised_history(raw, events, meta):
     return seeds
 
 
-def transform_input(k, value, inspect=False):
+def period_gaps(k, refs, frequency):
+    """Use reference periods after tier selection. Release-day spacing is irrelevant."""
+    dates = pd.to_datetime(refs)
+    if frequency == "Weekly":
+        adjacent = dates.diff().eq(pd.Timedelta(days=7))
+    else:
+        period = dates.dt.to_period("Q" if frequency == "Quarterly" else "M")
+        adjacent = period.astype("int64").diff().eq(1)
+    # BLS did not collect October 2025 unemployment. Retain its Sep-Nov comparison.
+    if k == "UNRATE":
+        adjacent |= refs.str[:7].eq("2025-11") & refs.shift().str[:7].eq("2025-09")
+    return ~adjacent & refs.shift().notna()
+
+
+def transform_input(k, value, inspect=False, gaps=None):
     """Apply one transform per release. Pct returns a fraction, as in Legacy."""
     rule = TRANSFORMS[k]
     if rule == "Pct":
@@ -138,6 +153,8 @@ def transform_input(k, value, inspect=False):
         signal = value.diff()
     else:
         signal = value.copy()
+    if gaps is not None:
+        signal = signal.mask(gaps)
     if inspect:
         current_value = value.iloc[-1]
         previous_value = value.iloc[-2] if len(value) > 1 else None
@@ -183,16 +200,22 @@ def calculate_series(k, records, frequency, lookback, smooth, cap, inspect=False
     window, minimum = history_requirements(k, frequency, lookback)
     span = smooth * 4 if weekly else 1 if frequency == "Quarterly" else smooth
     lag = int(needs_previous(k))
-    x["signal"] = transform_input(k, x.value, inspect)
+    x["gap"] = period_gaps(k, x.reference, frequency) if lag else False
+    x["signal"] = transform_input(k, x.value, inspect, x.gap)
+    # Blank gaps never count as observations or displace valid history.
     past = warm_inputs(k, seed)
-    inputs = pd.concat([past, x.signal.iloc[lag:]], ignore_index=True)
-    inputs.index = np.arange(lag - len(past), len(x))
+    past.index = np.arange(-len(past), 0)
+    inputs = pd.concat([past, x.signal.dropna()])
     stats = calculate_z_score(inputs, window, minimum, inspect and len(x) > lag)
     for field, values in zip(("mean", "sd", "z"), stats):
-        x[field] = values.loc[lag:].reindex(x.index)
-    prior_live = np.maximum(x.index.to_numpy() - lag, 0)
-    x["n"] = (prior_live + len(past)).clip(max=window)
+        x[field] = values.reindex(x.index)
+    prior_live = x.signal.notna().cumsum().shift(fill_value=0).to_numpy()
+    past_count = prior_live + len(past)
+    x["n"] = past_count.clip(max=window)
     x["warm_n"] = np.minimum(len(past), np.maximum(window - prior_live, 0))
+    # Excel's range can span blank ledger rows. Count only numeric inputs.
+    starts = np.append(inputs.index.to_numpy(), len(x))[past_count - x.n.to_numpy()]
+    x["history_rows"] = np.where(x.n > 0, x.index.to_numpy() - starts, 0)
     x["warm"] = (x.warm_n.gt(0) & x.z.notna()).rolling(span, min_periods=1).max().astype(bool)
     x["signed"] = x.z * (-1 if k in NEGATIVE else 1)
     x["smooth"] = x.signed.rolling(span, min_periods=1).mean().where(x.signed.notna())
@@ -200,7 +223,9 @@ def calculate_series(k, records, frequency, lookback, smooth, cap, inspect=False
     # Mark a B observation in the transform and in the calibration separately.
     is_b = x.tier.eq("B")
     x["uses_b"] = is_b.rolling(span + lag, min_periods=1).max().astype(bool)
-    x["cal_b"] = is_b.rolling(window + span + lag, min_periods=1).max().astype(bool)
+    b_input = is_b.rolling(1 + lag, min_periods=1).max().where(x.signal.notna())
+    calibrated = b_input.dropna().rolling(window + 1, min_periods=1).max()
+    x["cal_b"] = calibrated.reindex(x.index).fillna(0).rolling(span, min_periods=1).max().astype(bool)
     if inspect:
         latest_signed, latest_smoothed, latest_score = x.iloc[-1][["signed", "smooth", "score"]]
         print("3. Signed, smoothed, capped", latest_signed, latest_smoothed, latest_score)  # DEBUG 3
@@ -270,6 +295,10 @@ def combine_month(row, risk, method):
             n = len(growth) + 1
             local["Overall"] = {g: 1 / n for g in growth + ["Inflation"]}
             scores["Overall"] = (sum(scores[g] for g in growth) - scores["Inflation"]) / n
+    # Separate diagnostic. Preserve the same minimum coverage and inflation sign.
+    other = [g for g in growth if g != "AI Infrastructure"]
+    if len(other) >= 3 and "Inflation" in scores:
+        scores[EX_AI] = (sum(scores[g] for g in other) - scores["Inflation"]) / (len(other) + 1)
     return scores, {k: v for w in local.values() for k, v in w.items()}, rules
 
 
@@ -315,7 +344,7 @@ def calculate(
         for row, vol in zip(panel.loc[dates].to_dict("records"), risk.loc[dates].to_dict("records"))
     ]
     levels, local, rules = [pd.DataFrame(list(x), index=dates) for x in zip(*monthly)]
-    nodes = ["Overall", "Activity", *GROUPS, *SUBS]
+    nodes = ["Overall", EX_AI, "Activity", *GROUPS, *SUBS]
     scores = pd.concat([levels.reindex(columns=nodes), panel.loc[dates]], axis=1)
     local = local.reindex(columns=list(PARENT))
     effective = local.copy()

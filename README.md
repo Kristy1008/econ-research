@@ -12,7 +12,7 @@ Use 64-bit Python 3.12 on a signed-in Bloomberg Desktop workstation. You can als
 | Step | File to open | What to check |
 | --- | --- | --- |
 | [pullPY.py](pullPY.py) | `data/us_activity/YYYY-MM-DD/US_Release_Data.xlsx` | **Basket** lists candidates. **Releases** separates reference periods, announcement dates, values and release basis. **Reference history** can contain revisions. |
-| [main.py](main.py) | `US_Composite.xlsx` | **Summary** holds the time series. **Tree** traces weights and contributions. **Prints** shows the calculations. |
+| [main.py](main.py) | `US_Composite.xlsx` | **Summary** shows Overall and Overall ex AI in columns B and C. **Trend** compares sign reversals and trailing three-month averages. **Tree** traces weights and contributions. **Prints** shows the calculations. |
 | [main.py](main.py) | `US_Composite.html` | Open **Overview** and drill down. **Basket editor** changes the browser scenario only. |
 
 The two reports appear next to `main.py`. Close the previous Excel report before running. A locked workbook produces a timestamped copy. The console prints the saved paths. Keep generated reports and Bloomberg data local.
@@ -30,8 +30,8 @@ Check **Basket** column O and **Releases** column K for each rule. Apply one Leg
 
 ## Inputs and scope
 
-[config.yml](config.yml) controls the dates and data folder. The default cutoff is the previous weekday. The pull checks every Bloomberg entry in [Economic Indicator Review](Economic_Indicator_Review.xlsx) and three additional series. It reuses saved histories. Use `python pullPY.py --refresh` for a fresh download. Run `main.py` again without a new pull to reuse the last completed local bundle.
+[config.yml](config.yml) controls the dates and data folder. The default cutoff is the previous weekday. The pull checks every Bloomberg entry in [Economic Indicator Review](Economic_Indicator_Review.xlsx) and four additional series. It reuses saved histories. Use `python pullPY.py --refresh` for a fresh download. Run `main.py` again without a new pull to reuse the last completed local bundle.
 
-The default combines matched first prints, derived first prints and approved revised series on parent release dates. Earlier revised observations may help estimate historical means and standard deviations. **A only** provides the stricter comparison. See the [workstation guide](docs/US_Composite.md) for coverage, weights and data limitations.
+The default combines matched first prints, derived first prints and approved revised series on own or parent release dates. Earlier revised observations may help estimate historical means and standard deviations. **A only** provides the stricter comparison. See the [workstation guide](docs/US_Composite.md) for coverage, weights and data limitations.
 
 [key_calculations.py](key_calculations.py) defines the active basket and scoring rules. [pull_data.py](pull_data.py) supplies the Bloomberg adapter. [output.py](output.py) writes both reports. The [previous workflow](docs/Previous_Workflow.md) documents the earlier selection workbook and four-script analysis separately.

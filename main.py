@@ -70,7 +70,7 @@ def main():
         {k: v["scores"].iloc[-1] for k, v in [("A+B", result), ("A only", first_only), ("Equal", equal)]}
     )
     print(trace.round(6))
-    print(comparison.loc[["Overall", *kc.GROUPS, *kc.SUBS]].round(4))  # STOP BEFORE OUTPUT
+    print(comparison.loc[["Overall", kc.EX_AI, *kc.GROUPS, *kc.SUBS]].round(4))  # STOP BEFORE OUTPUT
     if CALCULATIONS_ONLY:
         return result
 

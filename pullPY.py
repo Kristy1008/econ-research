@@ -21,7 +21,8 @@ EXTRA = {
         "Monthly",
         "ACTUAL_RELEASE • P",
     ),
-    "MBA": ("MBAVCHNG Index", "MBA market index, weekly change (old method)", "Weekly", "ACTUAL_RELEASE"),
+    "MBA": ("MBAVCHNG Index", "MBA market index, weekly change", "Weekly", "ACTUAL_RELEASE"),
+    "MBA_purchase": ("MBAVPRCH Index", "MBA purchase applications index", "Weekly", "PX_LAST"),
     "LANG": ("COMFCOMF Index", "Langer consumer comfort, historical only", "Weekly", "ACTUAL_RELEASE"),
 }
 
@@ -64,7 +65,7 @@ def collect(offline=False, refresh=False):
             symbol=ticker,
             name=label,
             field=field,
-            cat="Release",
+            cat="Reference" if field == "PX_LAST" else "Release",
             freq=freq,
             unit="%" if k == "MBA" else "index",
         )
@@ -75,7 +76,7 @@ def collect(offline=False, refresh=False):
     jobs["permits_default"] = dict(registry["PERMIT"], field="ACTUAL_RELEASE")
     jobs["durable_default"] = dict(registry["durable_mom"], field="ACTUAL_RELEASE")
     values, missing = bbg.history(jobs, folder, end, offline, refresh)
-    bbg.patch_legacy(registry, values, folder, end, offline)
+    bbg.patch_legacy(jobs, values, folder, end, offline)
     bbg.early_capex(registry, values, folder, end, offline, refresh)
     # Retain the checked older stage up to the known preliminary-stage cutover.
     for k, old, cut in [
@@ -91,6 +92,24 @@ def collect(offline=False, refresh=False):
     ):
         raise RuntimeError("Key input missing. Check Bloomberg access. Previous completed bundle retained.")
     events = bbg.event_rows(registry, values, end)
+    # These Census releases call the prior month's permit figure revised.
+    # Require the earlier period's own matched default-stage event AND the
+    # later period's matched preliminary print on that exact day.
+    permits = {r[:7]: day for r, day, _ in values["PERMIT"]}
+    supplements = []
+    for ref, day, value in values.get("permits_default", []):
+        month = ref[:7]
+        if month not in {"2025-09", "2025-11", "2026-02"} or month in permits:
+            continue
+        if day == permits.get(str(pd.Period(month, freq="M") + 1)) and day:
+            supplements.append(["PERMIT", ref, day, value, "B",
+                                "Revised permit figure, own matched default stage", "PERMIT"])
+    # The purchase index is a different series from the market index.
+    mba_days = {r: day for r, day, _ in values.get("MBA", []) if day}
+    for ref, _, value in values.get("MBA_purchase", []):
+        if ref in mba_days:
+            supplements.append(["MBA_purchase", ref, mba_days[ref], value, "B",
+                                "Purchase PX_LAST + same-week MBA report date", "MBA"])
     # Saving is a diagnostic. Require a same-period BEA consumption announcement.
     # Conservative floor from https://www.bea.gov/news/2010/personal-income-and-outlays-october-2010
     parents = {r[:7]: day for r, day, v in values["NominalPCE"]}
@@ -99,7 +118,8 @@ def collect(offline=False, refresh=False):
         for ref, _, v in values.get("Saving", [])
         if ref[:7] >= "2010-10" and ref[:7] in parents
     ]
-    events = pd.concat([events, pd.DataFrame(saving, columns=events.columns)], ignore_index=True)
+    events = pd.concat([events, pd.DataFrame(saving + supplements, columns=events.columns)],
+                       ignore_index=True).sort_values(["id", "reference"]).reset_index(drop=True)
     for k, label, a, b in [
         ("real_income_proxy", "Real personal income proxy, MoM", "PersIncome", "pce_mom"),
         ("real_wage_proxy", "Real hourly wage proxy, MoM", "HourlyMoM", "cpi_mom"),
@@ -148,7 +168,7 @@ def collect(offline=False, refresh=False):
     tmp.write_text(end)
     tmp.replace(bundle.parent / "latest.txt")
     print(
-        f"{n_review} Bloomberg review definitions plus three US surveys / {len(events):,} dated records through {end}"
+        f"{n_review} Bloomberg review definitions plus {len(EXTRA)} US series / {len(events):,} dated records through {end}"
     )
     if missing:
         print("Unavailable requests:", missing)

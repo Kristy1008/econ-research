@@ -53,7 +53,7 @@ BASIS_GUIDE = [
     (
         "B",
         "Revised value",
-        "The value is revised history. Its date comes from the same period of a verified parent report. Earlier revisions may affect the result.",
+        "Revised value on its own verified release date or on a matched parent report date. Earlier revisions may affect the result.",
     ),
     (
         "C",
@@ -266,12 +266,13 @@ def release_facts(meta, frames):
         parent = None
         if b:
             key = frame.loc[frame.tier == "B", "parent"].iloc[0]
-            parent = meta["series"][key]["name"]
+            parent = "Own revised print" if k == key else meta["series"][key]["name"]
         if a:
             date = "Own release date"
             initial = "Yes"
             if b:
-                date += " + earlier parent dates"
+                date += " + earlier parent dates" if k != key else " (includes revisions)"
+                initial = "Partial, see B dates"
         elif derived:
             date = "Same-day inputs" if k == "real_income_proxy" else "Later input date"
             initial = "Derived from two first prints"
@@ -480,6 +481,10 @@ def guide():
             "Average of the available growth groups and the negative of Inflation. At least three growth groups and Inflation are required. A higher price score signals stronger inflation pressure relative to its history. Activity excludes prices.",
         ),
         (
+            "Overall ex AI",
+            "Remove the AI Infrastructure group. Weight available groups equally and subtract Inflation. Require three non-AI activity groups and Inflation. Broad investment orders may still reflect some AI spending.",
+        ),
+        (
             "Reading the tree",
             "Expand the outline at the left. Local is the share of the immediate parent. Effective multiplies all weights up the tree. Impact includes the price sign. Sum only one depth at a time. A blank has no usable score or no parent allocation.",
         ),
@@ -513,7 +518,7 @@ def guide():
         ),
         (
             "Standardization",
-            "Subtract the mean of prior transformed inputs and divide by their sample SD. Exclude the current input. Weekly history uses four slots per month. Gaps can span periods. A zero SD gives a blank.",
+            "Subtract the mean of prior transformed inputs and divide by their sample SD. Exclude the current input. Weekly history uses four slots per month. Chg and Pct skip gaps. UNRATE retains the September to November 2025 comparison. A zero SD gives a blank.",
         ),
         (
             "Timing",
@@ -521,11 +526,15 @@ def guide():
         ),
         (
             "A-derived",
-            "Real income approximates nominal income growth less monthly PCE inflation from the same report. Real hourly pay subtracts monthly CPI inflation and uses the later release. Transfers can distort income. Real and nominal wages share an input.",
+            "Real income approximates nominal income growth less monthly PCE inflation from the same report. Real hourly pay subtracts monthly CPI inflation and uses the later release. Transfers can distort income. Two of three Income indicators share AHE MoM. They are not independent.",
         ),
         (
             "B sources",
-            "B uses revised PX_LAST matched by reference month to the checked parent release. Hardware inherits industrial production. Data centers inherit construction. Saving uses the same-period nominal spending date from Oct 2010. No parent means no score.",
+            "B includes own dated revisions and PX_LAST on matched parent dates. Hardware inherits industrial production. Data centers inherit construction. Saving uses the same-period nominal spending date from Oct 2010. No parent means no score.",
+        ),
+        (
+            "Housing and claims",
+            "Sep 2013 new home sales and Sep 2025, Nov 2025 and Feb 2026 permits use dated B revisions. A only omits them. Continuing claims for Sep 19 to Nov 7, 2025 enter on Nov 20. MBA purchase levels use same-week market survey dates as B and are off by default.",
         ),
         (
             "History extensions",
@@ -589,6 +598,7 @@ def workbook(path, meta, result, first, equal):
         k: w.add_worksheet(k)
         for k in [
             "Summary",
+            "Trend",
             "Basis and proxies",
             "Charts",
             "Tree",
@@ -653,7 +663,7 @@ def workbook(path, meta, result, first, equal):
     def write(sh, r, c, value, sty):
         sh.write(r, c, clean(value), sty)
 
-    primary = ["Overall", *group, *kc.SUBS, *kc.LEAVES]
+    primary = ["Overall", kc.EX_AI, *group, *kc.SUBS, *kc.LEAVES]
     monitors = ["Activity"] + [k for k in order if k not in primary and k != "Activity"]
     date_cell = fmt(PALE, INK, True, "yyyy-mm-dd", align="center", indent=0)
     change, acceleration = result["change"], result["acceleration"]
@@ -664,7 +674,7 @@ def workbook(path, meta, result, first, equal):
     slate = fmt("#46677D", "#FFFFFF", True)
 
     def section(k):
-        if k == "Overall":
+        if k in ("Overall", kc.EX_AI):
             return "Composite"
         if k in group:
             return "Groups"
@@ -684,7 +694,7 @@ def workbook(path, meta, result, first, equal):
             ledger_rows[k] = dict(zip(refs, range(cursor, cursor + len(refs))))
             cursor += len(refs)
     score_cols = {k: col(i) for i, k in enumerate(primary + monitors, 1)}
-    weight_cols = {k: col(i) for i, k in enumerate(primary[1:], 1)}
+    weight_cols = {k: col(i) for i, k in enumerate(primary[2:], 1)}
     ref_panel = {k: frame.reference.loc[scores.index].tolist() for k, frame in result["observed"].items()}
 
     def report_formula(tab, k, n):
@@ -695,8 +705,10 @@ def workbook(path, meta, result, first, equal):
         if tab == "Summary":
             if k == "Overall":
                 return f"=SUM(Impact!B{n}:G{n})"
+            if k == kc.EX_AI:
+                return f"=(SUM(E{n}:H{n})-I{n})/COUNT(E{n}:I{n})"
             if k == "Activity":
-                return f"=AVERAGE(C{n}:G{n})"
+                return f"=AVERAGE(D{n}:H{n})"
             if k in group or k in kc.SUBS:
                 kids = list(kc.TREE[k]) if k in group else kc.MEMBERS[k]
                 a, b = kids[0], kids[-1]
@@ -721,7 +733,7 @@ def workbook(path, meta, result, first, equal):
             "Summary",
             scores,
             "US economic conditions    /    Monthly scores",
-            "Select an underlined column heading to open its charts. Tree shows the latest weights. Inflation enters Overall with a minus sign. The last month may be partial.",
+            "Overall ex AI equally weights eligible groups after removing AI Infrastructure. Inflation enters both scores negatively. See Trend for 3-month averages and sign changes.",
         ),
         (
             "Change",
@@ -774,7 +786,7 @@ def workbook(path, meta, result, first, equal):
         sh.set_row(3, 49)
         sh.write_url(2, 0, "internal:Tree!A1", link, "Weight tree ↗")
         sh.write(3, 0, "As of", head)
-        sh.freeze_panes(4, 2 if names[0] == "Overall" else 1)
+        sh.freeze_panes(4, 3 if names[0] == "Overall" else 1)
         sh.repeat_rows(0, 3)
         sh.repeat_columns(0, 0)
         sh.set_column(1, len(names), 21)
@@ -798,7 +810,7 @@ def workbook(path, meta, result, first, equal):
         for ix, (dt, values) in enumerate(df[names].iterrows(), 4):
             sh.write_datetime(ix, 0, dt.to_pydatetime(), date_cell)
             for j, value in enumerate(values, 1):
-                rank = 3 if names[j - 1] == "Overall" else 2 if ix == end else ix % 2
+                rank = 3 if names[j - 1] in ("Overall", kc.EX_AI) else 2 if ix == end else ix % 2
                 sty = style(rank, PCT if tab in ("Local", "Weights") else NUM)
                 expr = report_formula(tab, names[j - 1], ix + 1) if valid(value) else None
                 if expr:
@@ -886,9 +898,16 @@ def workbook(path, meta, result, first, equal):
                 chart.combine(line)
                 chart.set_legend({"position": "top", "font": {"size": 10}})
             else:
-                add(chart, "Summary", "Score")
-                chart.set_title({"name": "Score", "name_font": {"size": 11, "color": INK}})
-                chart.set_legend({"none": True})
+                if k in ("Overall", kc.EX_AI):
+                    add(chart, "Summary", k)
+                    chart.add_series(dict(name="3-month mean", categories=["Trend", start, 0, end, 0],
+                                          values=["Trend", start, j + 2, end, j + 2],
+                                          line={"color": RUST, "width": 2.2}))
+                    chart.set_legend({"position": "top", "font": {"size": 10}})
+                else:
+                    add(chart, "Summary", "Score")
+                    chart.set_title({"name": "Score", "name_font": {"size": 11, "color": INK}})
+                    chart.set_legend({"none": True})
             chart.set_y_axis(
                 {
                     "major_gridlines": {"visible": True, "line": {"color": "#DFE9EB"}},
@@ -910,6 +929,38 @@ def workbook(path, meta, result, first, equal):
             chart.set_size({"width": 640, "height": 316})
             sh.insert_chart(row + 1, offset, chart, {"x_offset": 4, "y_offset": 4})
     sh.print_area(0, 0, max(chart_rows.values()) + 14, 15)
+
+    sh = setup(
+        "Trend", "Overall and Overall ex AI    /    Stability",
+        [16, 17, 18, 17, 18, 15, 15, 15, 15, 17],
+        "Three-month means use consecutive scores and include the cutoff. Flip = 1 when adjacent scores have opposite signs. Blank comparisons are excluded. The trend is for display only.",
+        ["As of", "Overall", "Overall ex AI", "Overall 3m", "Ex AI 3m", "Flip overall",
+         "Flip ex AI", "Flip overall 3m", "Flip ex AI 3m", "AI active"],
+    )
+    series = scores[["Overall", kc.EX_AI]]
+    smooth = series.rolling(3).mean()
+    panel = pd.concat([series, smooth], axis=1)
+    flips = (panel * panel.shift() < 0).astype(float).where(panel.notna() & panel.shift().notna())
+    for ix, (dt, values) in enumerate(panel.iterrows(), 4):
+        n = ix + 1
+        sh.write_datetime(ix, 0, dt.to_pydatetime(), date_cell)
+        for j, val in enumerate(values, 1):
+            if valid(val):
+                c = col(j if j <= 2 else j - 2)
+                expr = f"=Summary!{c}{n}" if j <= 2 else f"=AVERAGE({c}{n-2}:{c}{n})"
+                sh.write_formula(ix, j, expr, style(2 if j > 2 else ix % 2, NUM), float(val))
+            flip = flips.iat[ix - 4, j - 1]
+            if valid(flip):
+                c = col(j)
+                sh.write_formula(ix, j + 4, f"=IF({c}{n}*{c}{n-1}<0,1,0)", style(ix % 2,"0"), float(flip))
+        sh.write(ix, 9, "Yes" if valid(scores.at[dt, "AI Infrastructure"]) else "No", style(ix % 2))
+    sh.merge_range(2, 0, 2, 4, "Sign reversal rate   /   Filter rows to compare time periods", band)
+    for j, v in enumerate(flips.mean(), 5):
+        if valid(v):
+            sh.write_formula(2, j, f'=IFERROR(SUBTOTAL(101,{col(j)}5:{col(j)}{end+1}),"")',
+                             style(3, PCT), float(v))
+    sh.autofilter(3, 0, end, 9)
+    sh.set_selection(end, 1, end, 1)
 
     def input_formula(k, n):
         if not kc.needs_previous(k):
@@ -972,17 +1023,20 @@ def workbook(path, meta, result, first, equal):
                 sh.write(rr, j, v, style(4 if t.tier == "B" else 0, RAW if j == 4 else None))
             sign = -1 if k in kc.NEGATIVE else 1
             sh.write(rr, 11, sign, style(1, "0"))
-            sh.write(rr, 15, t.parent, style(1))
+            note = t.source if t.tier == "B" and t.parent == k else t.parent
+            if t.gap:
+                note = "Gap in reference periods"
+            if k == "UNRATE" and t.reference.startswith("2025-11"):
+                note = "Sep to Nov 2025, no Oct survey"
+            sh.write(rr, 15, note, style(1))
             sh.write(rr, 17, kc.TRANSFORMS[k], style(1))
             sh.write(rr, 16, t.warm_n, style(4 if t.warm_n else 1, "0"))
             if i:
                 sh.write_formula(rr, 5, f"=E{n-1}", style(0, RAW), frame.value.iloc[i - 1])
             if valid(t.signal):
                 sh.write_formula(rr, 6, input_formula(k, n), style(0, NUM), t.signal)
-            # A change needs one blank at the first live row. COUNT, AVERAGE
-            # and STDEV ignore that blank and never cross the vintage boundary.
-            gap = int(kc.needs_previous(k) and i > 0 and t.warm_n > 0)
-            rg = f"G{n-t.n-gap}:G{n-1}"
+            # Each range includes the last n valid transformed observations.
+            rg = f"G{n-t.history_rows}:G{n-1}"
             if t.n:
                 sh.write_formula(rr, 7, "=COUNT(" + rg + ")", style(1, "0"), t.n)
             else:
@@ -1178,6 +1232,8 @@ def workbook(path, meta, result, first, equal):
             ready = valid(t["mean"]) and valid(t.sd)
             if not valid(t.published):
                 status = "No current release"
+            elif t.gap:
+                status = "Missing prior period"
             elif not valid(t.signal):
                 status = "Need two releases"
             elif t.n < minimum:
@@ -1299,7 +1355,9 @@ footer{padding:20px 0 40px;color:var(--mut);font-size:12px}
 <script>__PLOT__</script><script>
 const P=__PAYLOAD__, $=id=>document.getElementById(id),put=(id,html)=>$(id).innerHTML=html;
 const names=P.meta, dates=P.dates, groups=Object.keys(P.tree), subs=groups.flatMap(g=>Object.keys(P.tree[g])), parents={},defaults={},pool={},budget={};
-let active={},page='Overview',focus='Overall',compare='',moves={},accel={},series={},weights={},effective={},impact={},risk={},rules={},ledger={},datesIdx={},coverage=[],bShare=[],hist,smoothing,limit,first,asof,chartStart;
+const exAI='Overall ex AI',nonAI=groups.filter(g=>g!=='AI Infrastructure');
+let viewMonths=1;
+let active={},page='Overview',focus='Overall',compare=exAI,moves={},accel={},series={},weights={},effective={},impact={},risk={},rules={},ledger={},datesIdx={},coverage=[],bShare=[],hist,smoothing,limit,first,asof,chartStart;
 const teal='#007768',navy='#214e71',orange='#bc572f',violet='#7655ae';
 for(const g of groups){parents[g]='Overall';for(const [s,[b,on,off]] of Object.entries(P.tree[g])){
  parents[s]=g;budget[s]=b;defaults[s]=on.split(' ');pool[s]=(on+' '+off).trim().split(' ');
@@ -1324,6 +1382,14 @@ function sampleRule(key){
  const window=weekly?hist*4:quarter?Math.max(4,Math.floor(hist/3)):hist;
  return {weekly,quarter,window,minimum:key==='DC'?Math.min(24,window):window}
 }
+function isGap(key,previous,ref,weekly,quarter){
+ if(!previous)return false;
+ if(key==='UNRATE'&&previous.startsWith('2025-09')&&ref.startsWith('2025-11'))return false;
+ if(weekly)return dateNum(ref)-dateNum(previous)!==7;
+ const month=d=>12*Number(d.slice(0,4))+Number(d.slice(5,7))-1;
+ const size=quarter?3:1;
+ return Math.floor(month(ref)/size)-Math.floor(month(previous)/size)!==1
+}
 function calculateLeaf(key,rows){
  const {weekly,quarter,window,minimum}=sampleRule(key),span=weekly?smoothing*4:quarter?1:smoothing;
  const seed=$('tier').value==='both'?(P.seeds[key]||[]):[];
@@ -1332,14 +1398,15 @@ function calculateLeaf(key,rows){
  const refs=seed.length?P.seedDates[key].slice():[];
  for(const [day,ref,x,tier,parent] of rows){
  if(first&&tier==='B')continue;
- const d=!paired?x:rule==='Pct'?(last>0?x/last-1:null):sub(x,last);
+ const gap=paired&&isGap(key,log.at(-1)?.ref,ref,weekly,quarter);
+ const d=gap?null:!paired?x:rule==='Pct'?(last>0?x/last-1:null):sub(x,last);
  const sample=changes.slice(-window),[mu,sd]=finite(d)?stats(sample,minimum):[null,null],z=finite(d)&&sd>1e-10?(d-mu)/sd:null;
  const warmN=Math.min(seed.length,Math.max(0,window-(changes.length-seed.length)));
  signed.push(finite(z)?z*(P.negative.includes(key)?-1:1):null);
  const sm=finite(z)?mean(signed.slice(-span).filter(finite)):null;
  let score=finite(sm)?Math.min(limit,Math.max(-limit,sm)):null;
  const n=sample.length,range=n?refs.at(-n)+' – '+refs.at(-1):'—';
- log.push({day,ref,x,tier,parent,last,d,mu,sd,z,sm,score,n,range,warmN,b:tier==='B'||log.slice(Math.max(0,log.length-span+1-Number(paired))).some(a=>a.tier==='B')});if(finite(d)){changes.push(d);refs.push(ref)}last=x
+ log.push({day,ref,x,tier,parent,last,gap,d,mu,sd,z,sm,score,n,range,warmN,b:tier==='B'||log.slice(Math.max(0,log.length-span+1-Number(paired))).some(a=>a.tier==='B')});if(finite(d)){changes.push(d);refs.push(ref)}last=x
  }
  ledger[key]=log;let j=-1,age=weekly?28:quarter?125:92;
  datesIdx[key]=dates.map(t=>{while(j+1<log.length&&log[j+1].day<=t)j++;return j>=0&&dateNum(t)-dateNum(log[j].day)<=age?j:-1});
@@ -1367,7 +1434,7 @@ function compute(){
  series={};weights={};risk={};effective={};impact={};rules={};
  for(let [k,v] of Object.entries(P.events))calculateLeaf(k,v);
  let blank=()=>Array(dates.length).fill(null);
- for(let k of [...groups,...subs,'Overall','Activity']){series[k]=blank();rules[k]=blank()}
+ for(let k of [...groups,...subs,'Overall',exAI,'Activity']){series[k]=blank();rules[k]=blank()}
  for(let k in parents){weights[k]=blank();effective[k]=blank();impact[k]=blank()}
  for(let i=0;i<dates.length;i++){
  let at=k=>series[k]?.[i], ok=k=>finite(at(k)),within={};
@@ -1403,7 +1470,9 @@ function compute(){
  }
  }
  }
- series.Overall[i]=total
+ series.Overall[i]=total;
+ const other=nonAI.filter(ok);
+ if(other.length>=4)series[exAI][i]=mean(other.map(g=>g==='Inflation'?-at(g):at(g)))
  }
  }
  // Chart series only. Weights and final scores are already fixed here.
@@ -1428,10 +1497,10 @@ function plot(id,lines,colors=[teal,navy,orange,violet,'#ba8c26','#6386ae'],heig
 }
 function lineKeys(keys){return keys.map(k=>[label(k),series[k]])}
 function jump(k){
- focus=k; page='Overview';compare='';render();window.scrollTo(0,0)
+ focus=k; page='Overview';compare=k==='Overall'?exAI:k===exAI?'Overall':'';render();window.scrollTo(0,0)
 }
-const allKeys=['Overall',...groups,...subs,'Activity',...Object.keys(P.events).sort((a,b)=>label(a).localeCompare(label(b)))];
-const monitors=allKeys.filter(k=>k!=='Overall'&&!parents[k]);
+const allKeys=['Overall',exAI,...groups,...subs,'Activity',...Object.keys(P.events).sort((a,b)=>label(a).localeCompare(label(b)))];
+const monitors=allKeys.filter(k=>k!=='Overall'&&k!==exAI&&!parents[k]);
 function picker(selected,handler,empty=false){
  return '<select id="compare" onchange="'+handler+'">'+(empty?'<option value="">No comparison</option>':'')+allKeys.filter(k=>k!==focus).map(k=>opt(k,label(k),selected)).join('')+'</select>'
 }
@@ -1440,14 +1509,19 @@ function hierarchy(k){
  const s=subs.includes(k)?k:subs.includes(parents[k])?parents[k]:null;
  const g=s?parents[s]:groups.includes(k)?k:null;
  const menu=(id,heading,options,disabled=false)=>'<label><small>'+heading+'</small><select id="'+id+'" onchange="jump(this.value)" '+(disabled?'disabled':'')+'>'+options+'</select></label>';
- const choices=['Overall',...groups].map(v=>opt(v,v,g||(!monitor?'Overall':''))).join('')+opt('Activity','Other series',monitor?'Activity':'');
+ const choices=['Overall',exAI,...groups].map(v=>opt(v,v,k===exAI?k:g||(!monitor?'Overall':''))).join('')+opt('Activity','Other series',monitor?'Activity':'');
  const branch=g?opt(g,'Group score',k)+Object.keys(P.tree[g]).map(v=>opt(v,v,s)).join(''):opt('','Select a group','');
  const indicator=monitor?monitors.map(v=>opt(v,label(v),k)).join(''):s?opt(s,'Subgroup score',k)+pool[s].map(v=>opt(v,label(v)+(active[s].includes(v)?'':' · off'),k)).join(''):opt('','Select a subgroup','');
  return '<div class="drill box">'+menu('groupSelect','1  /  Overall or group',choices)+menu('subSelect','2  /  Subgroup',branch,!g)+menu('leafSelect',monitor?'3  /  Other series':'3  /  Indicator',indicator,!s&&!monitor)+'<button onclick="jump(\'Overall\')">Back to Overall</button></div>'
 }
-function linkrow(keys){
- return table(['Measure','Score','1m change','Acceleration','Local wt','Overall wt','Impact','Inputs / tier'],keys.map(k=>{
+function linkrow(keys,exclude=false){
+ return table(['Measure','Score','1m change','Acceleration','Local wt',exclude?'Ex AI wt':'Overall wt','Impact','Inputs / tier'],keys.map(k=>{
  let ev=entry(k),note=groups.includes(k)?Object.keys(P.tree[k]).filter(s=>finite(latest(s))).length+' of 2 branches':subs.includes(k)?rules[k][asof]||'Insufficient':ev?.tier||'—';
+ if(exclude){
+   const weight=finite(latest(exAI))&&finite(latest(k))?1/keys.filter(g=>finite(latest(g))).length:null;
+   const point=finite(weight)?weight*latest(k)*(k==='Inflation'?-1:1):null;
+   return '<tr><td>'+button(k)+'</td>'+cell(latest(k),4)+cell(moves[k]?.[asof],4)+cell(accel[k]?.[asof],4)+'<td>'+pct(weight)+'</td><td>'+pct(weight)+'</td>'+cell(point,4)+'<td>'+note+'</td></tr>'
+ }
  return '<tr><td>'+button(k)+'</td>'+cell(latest(k),4)+cell(moves[k]?.[asof],4)+cell(accel[k]?.[asof],4)+'<td>'+pct(weights[k]?.[asof])+'</td><td>'+pct(effective[k]?.[asof])+'</td>'+cell(impact[k]?.[asof],4)+'<td>'+note+'</td></tr>'
  }))
 }
@@ -1488,6 +1562,7 @@ function spans(k,mask){
 }
 function historyStatus(k,t){
  if(!t)return first&&P.events[k]?.length&&P.events[k].every(x=>x[3]==='B')?'B excluded':'No current release';
+ if(t.gap)return 'Missing prior period';
  if(!finite(t.d))return 'Need two releases';
  const {window,minimum}=sampleRule(k);
  if(t.n<minimum)return 'Need '+(minimum-t.n)+' more';
@@ -1530,10 +1605,10 @@ function historyDetail(){
  '<p style="margin-top:6px">¹ Revised counts extra older inputs used only for the mean and SD. B observations are tracked separately. If earlier history is allowed, an indicator can qualify with fewer dated releases. The separate weight calculation uses up to 120 prior monthly score changes and switches from equal weights after 36 valid changes per active member.</p></section>'
 }
 function coverageTable(){
- let items=['Overall',...groups];
+ let items=['Overall',exAI,...groups];
  let rows=items.map(k=>{
-   let top=k==='Overall',branches=top?groups:Object.keys(P.tree[k]);
-   let buckets=top?subs:branches;
+   let top=k==='Overall'||k===exAI,branches=k===exAI?nonAI:top?groups:Object.keys(P.tree[k]);
+   let buckets=top?branches.flatMap(g=>Object.keys(P.tree[g])):branches;
    let selected=buckets.flatMap(s=>active[s]),any=[],both=[],full=[];
    let now=[],rev=[];
    for(let i=P.begin;i<=asof;i++){
@@ -1558,34 +1633,59 @@ function coverageTable(){
  return '<section class=box id=coverage><div class="row between"><h2>Score history and coverage</h2><button onclick="fullHistory()">Show full history</button></div>'+
  '<p>'+P.start+' to '+dates[asof]+'. Select any date range to plot it. This table uses the current basket and as-of date, regardless of chart start. '+note+'</p>'+
  table(['Measure','Any score','Months','All branches','All selected inputs','Live / selected','Mean & SD · inputs × observations','B inputs'],rows)+
- '<div class=note><b>How to compare dates</b> &nbsp; All branches means six groups for Overall and both subgroups for each group. All selected inputs is a separate test requiring every selected indicator to contribute. A break indicates missing coverage.</div>'+
- '<p style="margin-top:12px">The shaded column shows how many active indicators use each history length. For example, 2 × 60 monthly means two indicators each use 60 previous monthly inputs. B inputs use revised data with a parent release date. The last month may be incomplete.</p>'+
+ '<div class=note><b>How to compare dates</b> &nbsp; All branches means six groups for Overall, five for Overall ex AI and both subgroups for each group. All selected inputs is a separate test requiring every selected indicator to contribute. A break indicates missing coverage.</div>'+
+ '<p style="margin-top:12px">The shaded column shows how many active indicators use each history length. For example, 2 × 60 monthly means two indicators each use 60 previous monthly inputs. B inputs use revised data on own or parent dates. The last month may be incomplete.</p>'+
  '<p style="margin-top:9px"><b>AI infrastructure</b> &nbsp; '+ai.join(' &nbsp; / &nbsp; ')+'. These are the first available component scores. Two active inputs are required for the group. All three are B proxies. Data centers can start with '+Math.min(hist,24)+' prior changes. Missing groups receive no allocation.</p></section>'+historyDetail()
 }
 function fullHistory(){
  $('from').value=P.start;$('asof').value=String(dates.length-1);render()
 }
+function displayed(values,months){
+ if(months===1)return values;
+ return values.map((_,i)=>{
+  if(i<P.begin+months-1)return null;
+  const sample=values.slice(i-months+1,i+1);
+  return sample.every(finite)?mean(sample):null
+ })
+}
+function stability(){
+ const start=Math.max(P.begin,dates.findIndex(t=>t>=chartStart));
+ const rows=[1,3].map(n=>{
+  const a=displayed(series.Overall,n),b=displayed(series[exAI],n);
+  let total=0,fa=0,fb=0;
+  for(let i=start+1;i<=asof;i++){
+   if(![a[i-1],a[i],b[i-1],b[i]].every(finite))continue;
+   total++;fa+=a[i]*a[i-1]<0;fb+=b[i]*b[i-1]<0
+  }
+  return '<tr><td>'+(n===1?'Monthly score':'3-month mean')+'</td>'+cell(a[asof],4)+cell(b[asof],4)+'<td>'+pct(total?fa/total:null)+'</td><td>'+pct(total?fb/total:null)+'</td><td>'+total+'</td></tr>'
+ });
+ return '<div class=box><h2>How often does the score change sign?</h2><p>Same adjacent months in the chart range. A flip means crossing zero. The trailing mean uses three consecutive readings. Both measures include the selected cutoff.</p>'+
+ table(['Measure','Overall','Overall ex AI','Overall flip rate','Ex AI flip rate','Pairs'],rows)+'</div>'
+}
 function overview(){
- const k=focus,overall=k==='Overall',individual=Object.hasOwn(ledger,k),context=monitors.includes(k);
- const child=overall?groups:groups.includes(k)?Object.keys(P.tree[k]):active[k]||[];
+ const k=focus,exclude=k===exAI,overall=k==='Overall'||exclude,individual=Object.hasOwn(ledger,k),context=monitors.includes(k);
+ const child=exclude?nonAI:overall?groups:groups.includes(k)?Object.keys(P.tree[k]):active[k]||[];
  const d=moves[k]?.[asof],a=accel[k]?.[asof],previous=moves[k]?.[asof-1];
- const msg=overall?'Each available group has equal weight. Inflation enters with a minus sign. '+coverage[asof]+' of 6 groups have scores.':P.help[k]||'';
+ const msg=exclude?'AI Infrastructure removed. Inflation enters negatively. '+nonAI.filter(g=>finite(latest(g))).length+' of 5 groups available.':overall?'Each available group has equal weight. Inflation enters with a minus sign. '+coverage[asof]+' of 6 groups have scores. B exposure '+pct(bShare[asof])+'.':P.help[k]||'';
  const status=individual?(context?'Outside the composite. ':active[parents[k]]?.includes(k)?'':'Excluded from the current basket. '):'';
  const inactive=finite(latest(k))?'':'No score at this date for the selected settings. ';
  const panel=cards([
- ['Score',fmt(latest(k),4),teal,'As of '+dates[asof]+(asof===dates.length-1&&P.partial?' · partial month':''),k],
+ [overall?k:'Score',fmt(latest(k),4),teal,'As of '+dates[asof]+(asof===dates.length-1&&P.partial?' · partial month':''),k],
+ ...(overall?[[exclude?'Overall':exAI,fmt(latest(exclude?'Overall':exAI),4),orange,'Open comparison',exclude?'Overall':exAI]]:[]),
  ['1m change',fmt(d,4),navy,'Prior move '+fmt(previous,4)+' pts',k],
  ['Acceleration',fmt(a,4),violet,describe(d,a),k],
- overall?['Revised input weight',pct(bShare[asof]),orange,'Current B exposure · switch to A only',k]:
+ ...(overall?[]:[
  context?['Prior score',fmt(series[k]?.[asof-1],4),navy,'For comparison only',k]:
- ['Impact on Overall',fmt(impact[k]?.[asof],4),orange,'Overall weight '+pct(effective[k]?.[asof]),k]]);
- let children=child.length?'<div class=box><div class="row between"><h2>'+(overall?'Six economic groups':groups.includes(k)?'Subgroups':'Selected indicators')+'</h2><span class=muted>Choose a name to open its scores and charts</span></div>'+linkrow(child)+'</div>':'';
+ ['Impact on Overall',fmt(impact[k]?.[asof],4),orange,'Overall weight '+pct(effective[k]?.[asof]),k]])]);
+ let children=child.length?'<div class=box><div class="row between"><h2>'+(exclude?'Five groups excluding AI':overall?'Six economic groups':groups.includes(k)?'Subgroups':'Selected indicators')+'</h2><span class=muted>Choose a name to open its scores and charts</span></div>'+linkrow(child,exclude)+'</div>':'';
  const raw=individual?'<div class=box><h2>Reported values</h2><p>'+esc(names[k].symbol)+' · '+esc(names[k].unit)+' · '+esc(names[k].freq)+'</p><div id=raw></div></div><div class=box id=details></div>':'';
- const chart='<div class=box><div class="row between"><h2>Score</h2><label class="row muted">Compare '+picker(compare,"compare=this.value;overview()",true)+'</label></div><p>Final reading in score points</p><div id=chart></div></div>';
+ const trendToggle=overall?'<select id=trendView aria-label="Score chart display" onchange="viewMonths=+this.value;overview()">'+opt(1,'Monthly score',viewMonths)+opt(3,'3-month mean',viewMonths)+'</select>':'';
+ const chart='<div class=box><div class="row between"><h2>Score</h2>'+trendToggle+'<label class="row muted">Compare '+picker(compare,"compare=this.value;overview()",true)+'</label></div><p>'+(overall&&viewMonths===3?'Trailing average on this chart only. Cards and changes use monthly scores.':'Monthly score points')+'</p><div id=chart></div></div>';
  const motion='<div class=box><div class="row between"><h2>Change and acceleration</h2><span class="row key"><b>━ 1m change</b><i>▮</i><em>▮</em> Acceleration</span></div><p>Bars show this month’s move minus the prior move. Display only.</p><div id=movement></div></div>';
  const note=[inactive,status,msg].join('').trim();
- put('content',hierarchy(k)+'<div class="row between path">'+crumb(k)+'<span class=muted>'+esc(note)+'</span></div>'+panel+'<div class="grid scorepair">'+chart+motion+'</div>'+children+raw+(overall?coverageTable():''));
- plot('chart',lineKeys([k,compare].filter((v,i,arr)=>v&&arr.indexOf(v)===i)),undefined,292);
+ put('content',hierarchy(k)+'<div class="row between path">'+crumb(k)+'<span class=muted>'+esc(note)+'</span></div>'+panel+'<div class="grid scorepair">'+chart+motion+'</div>'+(overall?stability():'')+children+raw+(overall?coverageTable():''));
+ const lines=lineKeys([k,compare].filter((v,i,arr)=>v&&arr.indexOf(v)===i));
+ plot('chart',lines.map(([label,v])=>[label,displayed(v,overall?viewMonths:1)]),[teal,orange],292);
  movementChart(k);
  if(individual)detail(k)
 }
@@ -1593,14 +1693,14 @@ function detail(k){
  let items=ledger[k].filter(r=>r.day<=dates[asof]),t=items.at(-1);
  plot('raw',[[label(k),items.map(r=>r.x),items.map(r=>r.day)]],[navy],318);
  if(!t){put('details','No eligible release for this basis and date.');return}
- let notes=(t.tier==='B'?'B · Revised observation with a parent date from '+label(t.parent)+'. ':t.tier==='A-derived'?'Derived from two same-period first prints. ':'A · Bloomberg dated print. ')+(entry(k)?'':'The most recent observation has expired. ');
+ let notes=(t.tier==='B'?(t.parent===k?'B · Revised value on its own release date. ':'B · Revised observation with a parent date from '+label(t.parent)+'. '):t.tier==='A-derived'?'Derived from two same-period first prints. ':'A · Bloomberg dated print. ')+(entry(k)?'':'The most recent observation has expired. ');
  put('details','<h2>'+esc(names[k].symbol)+' &nbsp; / &nbsp; '+t.day+'</h2><p>'+esc(notes)+' Mean and SD require '+(sampleRule(k).minimum===sampleRule(k).window?sampleRule(k).window:sampleRule(k).minimum+' to '+sampleRule(k).window)+' prior '+names[k].freq.toLowerCase()+' inputs. '+(finite(t.mu)?'Used '+t.n+' inputs from '+t.range+'. ':'')+historyStatus(k,entry(k))+'.</p>'+
  metrics([['Reading',num(t.x)],['Prior',num(t.last)],['Z input · '+P.transforms[k],fmt(t.d,5)],['Prior inputs',t.n],['Extra revised',t.warmN],['Past mean',num(t.mu)],['Past SD',num(t.sd)],['Raw z',fmt(t.z,4)],['Sign',P.negative.includes(k)?'−1':'+1'],['Capped',fmt(t.score,4)]])+
  table(['Release day','Period','Tier','Value','Previous','Z input','Prior n','Extra revised','Mean','SD','Raw z','Smooth','Score'],items.slice().reverse().map(u=>'<tr><td>'+u.day+'</td><td>'+u.ref+'</td><td>'+u.tier+'</td>'+[u.x,u.last,u.d,u.n,u.warmN,u.mu,u.sd,u.z,u.sm,u.score].map(v=>'<td>'+num(v,4)+'</td>').join('')+'</tr>')))
 }
 function tree(){
  let keys=groups.flatMap(g=>[g,...Object.keys(P.tree[g]).flatMap(s=>[s,...active[s]])]);
- put('content','<div class=box><h2>Attribution at '+dates[asof]+'</h2><p>Local weights apply to the immediate parent. Each depth sums to the same Overall impact. B means a revised observation dated from its parent release.</p>'+table(['Measure','Score','1m change','Acceleration','Local wt','Overall wt','Impact','Date used','Basis','Weight rule'],keys.map(k=>{
+ put('content','<div class=box><h2>Attribution at '+dates[asof]+'</h2><p>Local weights apply to the immediate parent. Each depth sums to the same Overall impact. B means a revised observation with its own or its parent release date.</p>'+table(['Measure','Score','1m change','Acceleration','Local wt','Overall wt','Impact','Date used','Basis','Weight rule'],keys.map(k=>{
  let g=groups.includes(k),s=subs.includes(k),x=entry(k);
  return '<tr style="background:'+(g?'#d4ede9':s?'#edf4f5':'white')+'"><td style="padding-left:'+(g?12:s?30:55)+'px">'+button(k)+'</td>'+cell(latest(k),4)+cell(moves[k]?.[asof],4)+cell(accel[k]?.[asof],4)+'<td>'+pct(weights[k]?.[asof])+'</td><td>'+pct(effective[k]?.[asof])+'</td>'+cell(impact[k]?.[asof],5)+'<td>'+(x?.day||'')+'</td><td>'+(x?.tier||'')+'</td><td>'+(g?'Group budget':s?rules[k]?.[asof]||'—':num(risk[k]?.[asof])+' Δ SD')+'</td></tr>'
  })).replace('max-height:530px','')+'</div>')
@@ -1655,7 +1755,7 @@ function render(){
  if(page==='Overview')overview();else if(page==='Attribution')tree();else if(page==='Score history')put('content',coverageTable());else basket();
 }
 function navigate(n){
- page=n;if(n==='Overview'){focus='Overall';compare=''}
+ page=n;if(n==='Overview'){focus='Overall';compare=exAI}
  render()
 }
 function downloadCSV(){
@@ -1689,7 +1789,8 @@ def dashboard(path, meta, result):
         "AI Infrastructure": "B only. Semiconductor and computer production are broad hardware proxies. Only data centers can start with a shorter window. See Score history for actual counts.",
         "Non-AI Investment": "Industrial and residential each start at 50%. Building permits, starts and housing demand live under Residential. Broad capital goods may include some technology investment.",
         "Inflation": "Higher readings indicate stronger price pressure relative to history. The sign reverses only in the contribution to Overall.",
-        "Income": "Real income uses same-day BEA inputs. Real wages use the later of earnings and CPI. Transfer payments affect personal income.",
+        "Income": "Two of three default indicators use AHE MoM. Real and nominal wages overlap. Transfers affect personal income.",
+        "Wages": "Both default inputs use the same hourly earnings growth. Real wages subtract CPI inflation.",
         "Saving": "A higher saving-rate score indicates a larger increase in saving. It is shown for reference only.",
     }
     historical = {k: kc.warm_inputs(k, seed) for k, seed in result["seeds"].items()}
