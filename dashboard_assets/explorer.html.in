@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Economic Indicator Explorer</title>
+<title>Indicator Explorer</title>
 <style>
 *{box-sizing:border-box}body{margin:0;font:14px/1.46 "Segoe UI",Arial,sans-serif;color:#152f42;background:#f2f5f7;--navy:#122f43;--teal:#006e68;--muted:#536d80;--edge:#dae4e9;--gold:#ac5922}
 button,input,select{font:inherit;color:inherit;border:1px solid #cddbe2;border-radius:7px;background:#fff;padding:7px 10px;max-width:100%}#target{max-width:min(295px,75vw)}button,select,summary{cursor:pointer}button:hover,select:hover,a:hover{border-color:#12867e;color:#006b68}
@@ -45,7 +45,7 @@ tr.chosen td{background:#e1f4ef;color:#00645f;font-weight:bold}
 #downloadPairs{font-size:12px}.lab .navtxt{border-bottom:1px solid #dae5ec;padding-bottom:10px}
 @media(max-width:1120px){.metrics{grid-template-columns:repeat(3,1fr)}}@media(max-width:840px){.figures{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}.lab{padding:12px}.tools .tabs button{padding:6px;font-size:12px}.tabs{flex-wrap:wrap}.tools label{max-width:100%}}
 </style><script>__PLOTLY__</script></head>
-<body><header><svg viewBox="0 0 34 32" aria-hidden="true"><path fill="none" stroke="#79d8c8" stroke-width="3" d="M1 23L11 12L19 18L32 3"/><path fill="none" stroke="white" stroke-width="3" d="M2 30H32"/></svg><b>Economic Indicator Explorer</b><span>US research &nbsp; / &nbsp; Bloomberg &nbsp; / &nbsp; Request end __END__</span><a href="Summary.html">Summary</a><a href="__BOOK__">Workbook ↗</a></header>
+<body><header><svg viewBox="0 0 34 32" aria-hidden="true"><path fill="none" stroke="#79d8c8" stroke-width="3" d="M1 23L11 12L19 18L32 3"/><path fill="none" stroke="white" stroke-width="3" d="M2 30H32"/></svg><b>Indicator Explorer</b><span>Indicator comparison &nbsp; / &nbsp; Request end __END__</span><a href="Forecast_Examples.html">Optional examples</a><a href="__BOOK__">Workbook ↗</a></header>
 <main><aside><div class="filters">
 <div class="row spread"><b id="count"></b><button id="clear">Reset filters</button></div>
 <input type="search" id="search" placeholder="Search name, ticker or index" aria-label="Search indicators">
@@ -62,6 +62,7 @@ tr.chosen td{background:#e1f4ef;color:#00645f;font-weight:bold}
 <section><div id="missing" hidden class="notice warn"></div><div id="empty" hidden>No indicators match these filters. Try a broader search.</div>
 <div id="panel">
 <div class="row quick"><span class="caps">Chart ideas</span>
+<button data-item="Chips" data-comp="item:SOX" data-y="eps">Chip output × SOX</button>
 <button data-item="commercial_paper_spread" data-comp="eps" data-y="eps">Funding spread × EPS</button>
 <button data-item="Bloomberg" data-comp="eps" data-y="eps">US surprises × EPS</button>
 <button data-item="pce_yoy" data-comp="pe" data-view="acc" data-size="3" data-y="pe">PCE inflation acceleration × P/E</button>
@@ -76,7 +77,7 @@ tr.chosen td{background:#e1f4ef;color:#00645f;font-weight:bold}
 <label><span class="caps">Historical comparison</span><select id="target"><option value="eps">S&amp;P 500 forward EPS · USD</option><option value="pe">S&amp;P 500 forward P/E · multiple</option><option value="gdp">US real GDP · advance, annualized QoQ %</option><option value="forward">S&amp;P 500 forward EPS · YoY %</option><option value="eps3">S&amp;P 500 forward EPS · 3M change %</option><option value="trail">S&amp;P 500 trailing EPS · YoY %</option><option value="ecs">Bloomberg US economic surprises</option><option value="lei">US LEI · first reported MoM %</option><option value="none">Indicator only</option></select></label>
 <label><span class="caps">Time axis</span><select id="basis"></select></label>
 <label><span class="caps">Window</span><select id="window"><option value="">Full history</option><option value="__START240__" selected>20 years</option><option value="__START120__">10 years</option><option value="__START60__">5 years</option><option value="__START24__">2 years</option><option value="__START12__">12 months</option><option value="__START6__">6 months</option></select></label></div>
-<div id="notice" class="notice"></div><div class="row spread" style="margin-bottom:9px"><b class="caps">Historical overlay · independent axes</b><a href="#lab" style="color:#006e68;font-size:12px">Test subsequent outcomes ↓</a></div><div id="legend"></div>
+<div class="row" style="margin-top:12px"><label><span class="caps">Chart layout</span><select id="scale"><option value="separate">Separate scales</option><option value="overlay">Dual-axis overlay</option></select></label></div><div id="notice" class="notice"></div><div class="row spread" style="margin-bottom:9px"><b class="caps">Historical comparison · independent scales</b><a href="#lab" style="color:#006e68;font-size:12px">Test subsequent outcomes ↓</a></div><div id="legend"></div>
 <div id="chart"></div><div id="method"></div>
 </div>
 <div id="lab" class="card lab">
@@ -135,13 +136,13 @@ for(const opt of $('target').options){
 }
 if($('target').selectedOptions[0].disabled)$('target').value='none';
 for(const btn of document.querySelectorAll('.quick button')){
- btn.disabled=!byId[btn.dataset.item]||$('target').querySelector('option[value="'+btn.dataset.comp+'"]').disabled;
+ btn.disabled=!byId[btn.dataset.item]||(btn.dataset.comp.startsWith('item:')?!byId[btn.dataset.comp.slice(5)]:$('target').querySelector('option[value="'+btn.dataset.comp+'"]').disabled);
 }
 const all=document.createElement('optgroup');
 all.label='Compare with another indicator';
 for(const a of [...items].sort((a,b)=>a.name.localeCompare(b.name)))all.append(new Option(a.name,'item:'+a.id));
 $('target').append(all);
-let selected=byId.commercial_paper_spread||items.find(a=>a.cat==='Release')||items[0],filtered=items,view='level',full=[];
+let selected=byId.payroll_change||items.find(a=>a.cat==='Release')||items[0],filtered=items,view='level',full=[];
 const reportDate='__END__';
 function modes(){
  $('lookback').disabled=['level','growth'].includes(view);
@@ -260,7 +261,7 @@ function draw(){
  a.id==='TSAT'?'Traveler counts use screening dates. Historical posting dates are unverified.':
  period?'First prints shown by reference period. Releases may have arrived later.':
  usePub?'Verified releases only. '+(a.hist.gap>0?'Unmatched records are omitted. ':''):'Daily observations. No discrete macro release is required. ';
- if(t.startsWith('item:'))info+=' Right axis uses '+(b.basis==='Daily'?'observation dates.':b.basis==='Period'||byPeriod?'reference periods.':'matched release dates.')+(b.cat==='Unverified'||b.cat==='Calendar'?' Publication timing is unverified.':'');
+ if(t.startsWith('item:'))info+=' Comparison series uses '+(b.basis==='Daily'?'observation dates.':b.basis==='Period'||byPeriod?'reference periods.':'matched release dates.')+(b.cat==='Unverified'||b.cat==='Calendar'?' Publication timing is unverified.':'');
  if(t==='ecs')info+=' ECSURPUS uses daily observations.';
  if(t==='eps'||t==='eps3')info+=' Forward EPS is the blended next-12-month estimate. Changes reflect both revisions and the rolling horizon.';
  if(t==='pe')info+=' Forward P/E uses the S&P 500 price and blended forward EPS. Historical forecasts may be backfilled.';
@@ -272,7 +273,7 @@ function draw(){
  const name=({level:'Reported series',growth:'Growth',mean:'Trailing average',change:'Change',trend:'Trend',acc:'Acceleration'})[view];
  const bench=t.startsWith('item:')?b.name+' · '+b.unit:{pe:'S&P 500 forward P/E · multiple',trail:'S&P 500 trailing EPS · YoY %',forward:'S&P 500 forward EPS · YoY %',ecs:'Bloomberg US surprise · index',eps:'S&P 500 forward EPS · USD',eps3:'S&P 500 forward EPS · 3M change %',gdp:'Advance GDP · QoQ annualized %',lei:'US LEI · MoM %'}[t];
  function key(label,rows,col,side){
- const r=rows.at(-1);return '<div style="color:'+col+';text-align:'+side+'">'+esc(label)+' &nbsp; <strong>'+fmt(r?.y)+'</strong><span>'+side.toUpperCase()+' AXIS &nbsp; / &nbsp; '+rows.length+' observations'+(r?' &nbsp; / &nbsp; '+r.x:'')+'</span></div>'}
+ const r=rows.at(-1);return '<div style="color:'+col+';text-align:'+side+'">'+esc(label)+' &nbsp; <strong>'+fmt(r?.y)+'</strong><span>'+($('scale').value==='separate'&&bench?(side==='left'?'TOP':'BOTTOM'):side.toUpperCase())+' AXIS &nbsp; / &nbsp; '+rows.length+' observations'+(r?' &nbsp; / &nbsp; '+r.x:'')+'</span></div>'}
  $('legend').innerHTML=key(a.name+' · '+name+' · '+u,xx,blue,'left')+(bench?key(bench,yy,gold,'right'):'');
  const lines=[trace(x,a.name,blue,'y',x.length>125&&x.filter(p=>p.broken).length<x.length*.1,a.basis==='Daily')];
  if(bench)lines.push(trace(y,bench,gold,'y2',y.length>125,!b||b.basis==='Daily'));
@@ -287,6 +288,13 @@ function draw(){
  yaxis:{...ax,tickfont:{color:blue},gridcolor:'#e3ecef',rangemode:'normal'},
  yaxis2:{...ax,tickformat:',.3~g',tickfont:{color:gold},overlaying:'y',side:'right',showgrid:false},
  annotations:xx.length?[]:[{xref:'paper',yref:'paper',x:.5,y:.88,showarrow:false,text:'No eligible observations in this view',bgcolor:'white'}]};
+ if(bench&&$('scale').value==='separate'){
+  layout.yaxis.domain=[.56,1];
+  delete layout.yaxis2.overlaying;
+  Object.assign(layout.yaxis2,{domain:[0,.43],side:'left',showgrid:true,gridcolor:'#e3ecef',tickformat:',.5~g'});
+  layout.xaxis.anchor='y2';
+ }
+ $('chart').style.height=bench&&$('scale').value==='separate'?'460px':'340px';
  Plotly.react('chart',lines,layout,{responsive:true,displayModeBar:'hover',displaylogo:false,modeBarButtonsToRemove:['lasso2d','select2d'],scrollZoom:false});
  const n=span(),base=special.has(a.id);
  const unitNote=base&&view!=='level'?'Applied to '+(a.id==='CPILFESL'?'monthly growth. ':'21-observation growth. '):'';
@@ -311,6 +319,7 @@ $('target').onchange=()=>{
  if(name)$('outcome').value=name;
  draw()
 };
+$('scale').onchange=draw;
 $('window').onchange=draw;
 $('lookback').onchange=refreshData;
 $('basis').onchange=draw;

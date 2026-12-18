@@ -1,84 +1,52 @@
-# Economic indicator research
+# US economic conditions
 
-## Run on a Bloomberg workstation
+The question is **where activity is strong, weak or heating up today**. Selection uses economic relevance, timeliness, existing coverage and overlap. No forecast target or market performance enters the group scores.
 
-Sign in to Bloomberg Desktop. From the checkout, use 64-bit Python 3.12 and run these files in order. The default run needs no command-line arguments.
+## Run the four files in order
+
+Sign in to Bloomberg Desktop on a Windows workstation with 64-bit Python 3.12. Clone or update this checkout. Run these files from the same interpreter or right-click each file in your editor. No date prompts are needed.
 
 ```sh
 python pull_data.py
-python dashboard.py
+python build_dashboard.py
+python analyze.py
+python analyze_dashboard.py
 ```
 
-1. **Pull the data.** The first script exports 75 configured series to `data/economic_data.parquet` and `data/economic_data.xlsx`. It also caches full accessible histories for the 168 reviewed Bloomberg indicators and three S&P 500 benchmarks. Wait for the chart cache confirmation. The first pull may take several minutes.
-2. **Build the two reports.** The second script reads the local cache and review workbook. It does not contact Bloomberg. Open **`data/Summary.html`** in a browser, then follow a signal to **`data/Indicator_Explorer.html`**. Keep both files together. Both include interactive charts and work offline.
+| Step | What it does | What to open |
+| --- | --- | --- |
+| 1 | Refresh Bloomberg data, cache histories and export both panels | `data/all_indicators.xlsx` and `data/economic_data.xlsx` |
+| 2 | Build the separate research explorer for individual X and Y comparisons | `data/Indicator_Explorer.html` |
+| 3 | Transform and normalize each input, calculate group scores, save reusable inputs | `data/analysis/monthly_scores.parquet` |
+| 4 | Render the interactive monitor | **`data/Economic_Conditions.html`** |
 
-The first run checks the current interpreter. If packages are missing it prepares a local `.venv`, installs `requirements.txt` and uses the [Bloomberg API Library](https://professional.bloomberg.com/support/api-library/) for `blpapi`. On a restricted computer use an approved interpreter with these packages available. Access depends on the signed-in account. Missing series are listed in the reports.
+Step 1 is the only Bloomberg step. Steps 2 and 3 work independently after step 1. Step 4 requires the latest step 3 output. Steps 2–4 run locally. Open the HTML files in a browser. The prior market study remains available via Optional examples in the explorer. Its workbook tabs are hidden. The previous combined launcher has been retired.
 
-Edit `config.yml` for the export start, shared end and output folder. Auto uses the previous completed weekday. The chart cache covers full available histories through that end. Running the report later uses the last completed pull. Run the first script again for a new date. Incremental pulls recheck the last year of chart history and reuse completed same-day requests. The dated export leaves missing observations blank and omits empty series. A locked output workbook results in a separate timestamped file.
+The first run uses existing packages where available. If needed it prepares a local `.venv`, installs `requirements.txt` and obtains `blpapi` from the [Bloomberg API Library](https://professional.bloomberg.com/support/api-library/). A restricted workstation may require an approved environment. Bloomberg access depends on the logged-in account. Keep generated files, HTML and caches private. If Excel locks a workbook the export gets a timestamped filename.
 
-## What to read first
+## What is included
 
-**Summary** opens with short-term funding costs versus S&P 500 forward EPS, inflation momentum versus forward P/E, and the Empire State manufacturing survey versus US real GDP. Change the signal on each card or switch between quarterly paths and scatter plots. The shortlist includes counterexamples and signals marked Exclude in the workbook. Use **Hide workbook exclusions** to restrict the view. The underlying decisions remain unchanged.
+The [review workbook](Economic_Indicator_Review.xlsx) drives the pull. The current edition has 169 Bloomberg series, including the PHLX Semiconductor Sector Index, and one separately labeled historical OpenAI Signals reference. Three additional S&P 500 benchmarks serve the explorer. The Excel and Parquet panels each have one date column followed by named indicators. Missing cells remain empty.
 
-The upper lines show signals available by each quarter end. Bars directly below show the outcome in the following quarter. Rank correlations and quarter counts update with the local cache. The forecast error reductions and adjusted q values come from the fixed workbook study through 16 Dec 2026. They are separate from the interactive sample. The study did not identify a signal that passed all checks.
+* **all_indicators** contains all 170 review entries. PX_LAST can include revisions. The other fields include blended analyst forecasts. Dates are economic reference periods or observations. The static public series is separate from Bloomberg and lives in the External reference tab.
+* **economic_data** contains 71 matched economic release series and 28 daily observations. ACTUAL_RELEASE and ECO_RELEASE_DT are matched to a second Bloomberg request with the release-date override, with the documented joint LEI bulletin exceptions. A single wide cell holds the newest reference month in a joint release. The chart cache retains both records. A calendar link alone never qualifies.
+* **Coverage** is account dependent. Unavailable requests are listed at runtime. An unavailable input keeps its column and has no index weight. Raw and dated histories can have different start dates. See Index Selection for dated and reference coverage at the review date. The original 10-year audit remains a separate snapshot.
 
-**Indicator Explorer** lets you filter, transform and compare individual series. Selecting a summary signal opens the matching feature, forecast target and horizon. The detail page lists the latest five matched observations with the date known, reference period and subsequent outcome. Download all matches for inspection.
+Set export dates and the output folder in `config.yml`. The default export starts in January 2006. The default end is the previous completed weekday. The chart cache requests full available histories and reuses covered requests. On new dates it refreshes the trailing year to catch reporting lags and revisions. Older revisions may require `python pull_data.py --refresh`. For a covered end date, `python pull_data.py --offline` uses existing histories. The monitor displays monthly results since 2006 with earlier observations available for calibration. A partial final month uses the pull date.
 
-## Optional shortcuts
+## Selecting and reviewing indicators
 
-| Run | Behavior |
-| --- | --- |
-| `python main.py` | Update both reports and open Summary |
-| `python main.py --no-open` | Update without launching a browser |
-| `python main.py --offline` | Rebuild from existing caches with a covered end date |
-| `python main.py --refresh` | Reload full chart histories and retry failed panel requests |
+Open **Index Selection**. The shaded group, release basket, reference basket and sign columns control the two analysis scripts. The original Proposed Decision column is retained for team discussion. Choose Yes or No for each basket and + or - for direction. To include a series from Other, first assign it to an index group. A reference-only series cannot enter a dated basket. Save and rerun steps 3 and 4. Keep the ID, name, timing and evidence columns aligned across workbook sheets. **Conditions Snapshot** is a fixed discussion page. **Index Method** describes the starting proposals.
 
-Options such as `pull_data.py --start` or `--end` are for panel-only exports. For the standard workflow, set dates in the configuration and run both scripts without arguments. Keep local reports, data files and hidden caches private. The public workbook omits Bloomberg sample values. The templates in `dashboard_assets/` are required for report generation.
+The monitor lets you change the as-of date, weighting and timing, add or remove inputs, reverse signs, view underlying or transformed series, inspect contributions and compare the selected score with the saved baseline. All indicators permits cross-group selection. Save and reload JSON for browser-only scenarios. Changes stay local and leave the workbook intact. Export history CSV captures the selected group through the chosen cutoff. The coverage count and pairwise overlap help identify unstable or redundant series.
 
-## Comparing indicators with subsequent outcomes
+## Reading the score
 
-**Historical overlay** shows what each series looked like on its own scale. Dated releases default to steps on publication days. The right axis is a historical comparison. **What happened next?** pairs each quarter-end signal with the subsequent outcome. Selecting a chart idea sets both views. The lower outcome can then be changed independently.
+* The dated view samples the last eligible release or observation available at each month end. Age limits in days are 7 daily, 14 weekly, 24 biweekly, 50 monthly and 115 quarterly. Current snapshots can contain different reference months. Intraday times are unavailable.
+* The reference view can use a different basket. It provides historical context with revised data. Do not splice its history onto the dated series. Nominal income differs from purchasing power. Ex-AI Investment is an approximation because broad orders and output still include some technology.
+* Positive levels use symmetric growth over the stated interval. Changes compare endpoints. Averages smooth rates, changes and surveys. Claims use a four-week average. Negative orientation means higher input values imply weaker conditions. Higher inflation denotes more price pressure.
+* Standardize the monthly snapshots against up to 120 prior months. Require 36 valid readings, or 12 for early AI measures. Clip signed z-scores to ±3. The group score is a weighted average in standardized component units. It is neither a growth rate nor a probability.
+* Equal weighting gives each available z-score an equal share. The optional volatility adjustment uses inverse volatility of changes in those scores over the previous 36 slots. It uses a neutral factor of one below 12 changes, bounds factors to 0.5–2 and caps a normalized share at 50%. With two live components each receives half. This avoids scaling by the same raw volatility twice.
+* Require two inputs and at least 60% coverage of the chosen group. Otherwise leave the composite blank. A missing or pre-launch series receives no weight. Changes in membership may move the score. The AI series is provisional and discontinuous. The [Census BTOS wording change](https://www.census.gov/hfp/btos/downloads/AI%20Question%20Wording%20Updates.pdf) resets that series in November 2025. AI infrastructure and semiconductor output are separate historical lenses. [SOX](https://indexes.nasdaqomx.com/Index/Overview/SOX) is an equity benchmark excluded from the physical activity basket.
 
-| Target | Outcome after the cutoff |
-| --- | --- |
-| Forward EPS | Percentage change in Bloomberg blended forward EPS over 3, 6 or 12 months, including horizon roll |
-| Forward P/E | Percentage change in the ratio of S&P 500 price to positive forward EPS |
-| Real GDP | Annualized growth in the following quarter, using the advance estimate |
-| LEI | Compounded first-reported percentage changes for the following three reference months |
-| S&P 500 price | Optional forward price change over 3, 6 or 12 months, excluding dividends |
-
-**Timing.** At each quarter end, use the last eligible release or daily observation. A Jan 5 release changes only its own series. Other signals stay at their previously published readings until their next release, for example Jan 12. A new print never changes what was known on Jan 4. The age limits are 7, 14, 45 and 110 days for daily, weekly, monthly and quarterly inputs. These are end-of-day snapshots. Only the forward analysis carries readings to a cutoff. The exported panel keeps blanks. Choosing reference periods disables the forward study for releases. Unverified and calendar-only series remain available for visual review.
-
-**Transform.** Compute the signal before sampling quarter ends. Means use consecutive observations at the original frequency. Change compares endpoints. Trend compares consecutive block means. For levels, acceleration is the newest trend minus the prior trend. For reported changes or growth, use the newest block mean minus the previous mean. Core CPI index and global sales, EPS and EBITDA estimate levels also offer Growth. The former uses one month and the latter use 21 daily observations. Derived features use these growth rates. The Level view retains the original series.
-
-**Reading the plots.** The scatter compares the signal with the future outcome. Pearson measures linear association and Spearman compares ranks. Correlations require 12 pairs. The rolling chart requires 20 consecutive quarters. The final columns of the five-target table compare raw level and acceleration on exactly the same dates. The upper overlay and same-period statistics are descriptive. Six- and twelve-month forward windows overlap. Export paired observations to inspect the quarter end, date known, reference date, signal and outcome.
-
-**Extreme readings.** Choose 10%, 20% or 25% tails. Cutoffs use the signal distribution from 2006 Q4 through 2016 with at least 24 readings. The default view evaluates 2017 onward. Check the median, the number of distinct runs and the range after removing one run at a time. The dashboard offers descriptive comparisons. Repeated searches across thresholds and horizons can overstate a pattern.
-
-For a candidate composite, keep the continuous signal and test two additional terms, `max(0, x - high)` and `max(0, low - x)`. Standardize with information available at the cutoff, cap contributions and evaluate each side separately. Estimate weights on earlier outcomes only. Retain an adjustment only if it improves on the continuous model in a later untouched period and survives omitted episodes.
-
-## Reading the workbook
-
-**20Y Findings** summarizes the five targets, weekly smoothing, acceleration and extreme readings. **20Y Tests** includes 395 training selections and 314 additional acceleration tests. Filter column D for “accel.” to see all 371 acceleration checks. Column U of the main sheet links to results. **Release Clock** illustrates how asynchronous releases enter a time series.
-
-The workbook is a fixed study. The two scripts refresh the exports and interactive statistics. The workbook chooses a transform using only outcomes available by year-end 2016 and measures subsequent performance. The dashboard's earlier sample is by forecast origin and can include outcomes published in 2017. The workbook adjusts across 709 tests. No signal passed both the adjusted association and forecast improvement rules. The interactive variants and tail tables remain exploratory.
-
-
-[Open the indicator review](Economic_Indicator_Review.xlsx). Column K identifies all 36 distinct releases on the US ECSU screen. Consumption covers 8, Employment 6, Ex-AI Investment 3 and Income 1. The other 18 remain in Other / To Discuss. Column N flags published industry breakdowns. Hover over a flag for its rationale and source. Column P holds editable decisions. Save edits and rerun the dashboard. Use the existing worksheet names and column order.
-
-| Industry breakdown | Meaning |
-| --- | --- |
-| Yes · Numeric | 40 measures have industry-level figures |
-| Yes · Lower frequency | 4 have slower industry editions |
-| Yes · Direction only | 9 have industry direction lists such as ISM |
-| No | A qualifying industry split was not confirmed for 115 measures |
-
-The dashboard charts the reviewed series. A Yes flag does not download its industry subsets. Each subset needs its own verification before use in an earnings study. See **Sources and Methods** for the Materials examples.
-
-## Dates and interpretation
-
-Dated chart series use initial values matched between reference-period and release-date Bloomberg requests, subject to the documented joint LEI releases. Selecting a reference period moves the plotted value to the period it describes. Daily market observations, calendar links and unverified histories have separate labels. Historical snapshots can include backfills. Inspect each axis before interpreting a chart or its correlation.
-
-For the rationale behind the production groups, see [Bloomberg Data Overview](docs/Bloomberg_Data_Overview.txt).
-
-The final row is a separate external comparison from OpenAI Signals, stored in Sources and Methods. The 168 Bloomberg indicators and the production panel exclude this public series.
+The [Conference Board method](https://www.conference-board.org/data/bci/index.cfm?id=2154) motivates component-specific transforms and volatility normalization. This monitor reports relative conditions with explicit coverage rules. It omits the official LEI trend adjustment, rebasing and statistical imputation. See the [background notes](docs/Bloomberg_Data_Overview.txt) for historical sector research.

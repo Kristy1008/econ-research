@@ -1,5 +1,5 @@
 BLOOMBERG DATA COVERAGE | US EQUITY STRATEGY
-17 December 2026  |  168 indicators for review  |  75 production series
+17 December 2026  |  169 Bloomberg indicators  |  99 eligible dated or daily series
 
 TEAM REVIEW
 
@@ -27,12 +27,15 @@ The survey checks do not establish the exact forecast submission cutoff.
 N/A in H means no verified initial release qualified for the ratio.
 The public workbook contains dates and availability without sample values.
 
-Sign in to Bloomberg Desktop and run pull_data.py. This refreshes the
-75-series Excel and Parquet panel and caches the longer chart histories.
-Run dashboard.py to build data/Summary.html and data/Indicator_Explorer.html.
-See README.md for setup and refresh options.
-The end date applies to both steps. The chart history can begin before
-the panel start. Keep local caches and generated files private.
+Current workflow
+
+Run pull_data.py, build_dashboard.py, analyze.py and analyze_dashboard.py
+in order. Read data/Economic_Conditions.html for economic conditions.
+Use data/Indicator_Explorer.html for individual X and Y comparisons.
+The full panel includes reference dates and the separate external reference.
+The dated panel includes only verified releases and daily observations.
+The workbook and README describe the current selection and methodology.
+The remaining research notes preserve the earlier review and candidate ideas.
 
 Column K shows Bloomberg ECSU membership as reviewed on 17 December.
 Column N flags published industry detail. Hover for the type and source.
@@ -281,4 +284,4 @@ https://www.stlouisfed.org/on-the-economy/2026/jan/tracking-ai-contribution-gdp-
 [4] OpenRouter | Platform usage, prices and spending
 https://openrouter.ai/state-of-ai
 
-The final row is a separate external comparison from OpenAI Signals, stored in Sources and Methods. The 168 Bloomberg indicators and the production panel exclude this public series.
+The final row is a separate external comparison from OpenAI Signals, stored in Sources and Methods. The 169 Bloomberg indicators and the dated panel exclude this public series.

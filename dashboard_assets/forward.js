@@ -35,7 +35,7 @@ function updateResearch(){
  $('horizon').disabled=fixedTerm;
  const h=+$('horizon').value;
  const outcome=horizonLabel(name,h);
- $('square').textContent='Left-axis signal at quarter end → '+outcome;
+ $('square').textContent='Selected signal at quarter end → '+outcome;
  $('statsStatus').textContent=(h>3?'Overlapping horizons share outcomes and reduce the effective sample. ':'')+'Chart window and transform apply here. The top overlay is historical.'+(name==='spx'?' Price returns exclude dividends.':'');
  const eligible=selected.cat==='Daily'||(selected.cat==='Release'&&$('basis').value==='release');
  $('labWarning').hidden=eligible;

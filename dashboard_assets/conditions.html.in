@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>US economic conditions</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f6;color:#153346;font:14px/1.5 "Segoe UI",Arial,sans-serif;--teal:#006f67;--muted:#536b79;--line:#dbe5e8;--gold:#ae5424}
+header{background:#122f43;color:white}header div,main{max-width:1570px;padding:0 clamp(14px,3.6vw,60px);margin:auto}header div,.row,.controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header div{min-height:59px;padding-block:10px}header b{font-size:18px;letter-spacing:-.5px}header a{color:#cff5ec;text-decoration:none;margin-left:auto}
+main{padding-bottom:55px}.row{justify-content:space-between}h1,h2,p,h3{margin:0}h1{font-size:clamp(24px,2.5vw,35px);letter-spacing:-1.1px}h2{font-size:21px;letter-spacing:-.4px}h3{font-size:16px}
+.intro{margin:22px 0 13px}.caps,th{font-size:11px;text-transform:uppercase;letter-spacing:1px;font-weight:700;color:var(--teal)}
+button,select,input{font:inherit;font-size:13px;border:1px solid #cbdadf;background:white;color:#18384e;padding:7px 11px;border-radius:6px;max-width:100%}
+button,select,summary{cursor:pointer}button:hover{border-color:#008177}button.action{background:#086f67;color:white;border-color:transparent}button:disabled{opacity:.5;cursor:default}
+input[type=checkbox]{width:16px;height:16px;accent-color:var(--teal)}small,.note{font-size:12px;color:var(--muted)}
+#groups{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px}.tile{text-align:left;padding:12px 15px;border:1px solid var(--line);border-radius:10px}
+.tile.focus{border-color:var(--teal);box-shadow:inset 3px 0 var(--teal);background:#fbfffe}.tile strong{font-size:15px}.value{font-size:24px;font-weight:650;letter-spacing:-.7px}.pos{color:var(--teal)}.neg{color:#a84b24}
+.badge{background:#e0f2ed;color:#016158;padding:2px 6px;font-size:11px;border-radius:4px;font-weight:600}.ref{background:#fcf0da;color:#835020}
+.card{background:white;border:1px solid var(--line);border-radius:11px;margin:14px 0;padding:17px 19px;min-width:0}
+#guide{color:#456070;margin:6px 0 10px;max-width:1100px;font-size:13px}.hint{background:#eaf6f3;color:#135f59;margin-top:10px;padding:10px 14px;border-radius:7px;font-size:13px}.hint.ref{background:#fef4df;color:#77481b}
+.charts{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);gap:22px;margin-top:14px}.charts>div{min-width:0}.plot{height:270px}.scroll{overflow:auto;margin-top:10px;max-height:475px}
+table{border-collapse:collapse;width:100%;text-align:right;font-size:13px;font-variant-numeric:tabular-nums}td,th{border-bottom:1px solid var(--line);padding:9px 10px;white-space:nowrap}th{position:sticky;top:0;z-index:1;background:#edf3f5;color:#385365;letter-spacing:.4px}
+td.left,th.left{text-align:left;white-space:normal;min-width:200px}td small{display:block}td.left small{max-width:420px}tr.picked{background:#f1faf7}
+.link{padding:0;text-align:left;color:var(--teal);font-weight:650;border:0;background:transparent}summary{font-weight:600}.card p{margin:6px 0;color:#425e6f;font-size:13px}label{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:600}#preview{height:236px}.line{padding-top:12px;border-top:1px solid var(--line);margin-top:12px}
+@media(max-width:1100px){#groups{grid-template-columns:1fr 1fr}.charts{grid-template-columns:minmax(0,1fr)}}@media(max-width:590px){#groups{grid-template-columns:1fr}.tile{padding:9px 12px}.card{padding:12px}.plot{height:218px}.controls{gap:6px}.tile .value{font-size:20px}}
+</style><script>__PLOTLY__</script></head>
+<body><header><div><b>US economic conditions</b><a href="Indicator_Explorer.html">Compare individual indicators →</a></div></header>
+<main>
+<div class="row intro"><div><div class="caps" id="stamp"></div><h1>Where is activity strongest?</h1></div>
+<div class="controls"><label>As of <select id="date"></select></label><label>Weighting <select id="weights"><option value="vol">Volatility adjusted</option><option value="equal">Equal after standardization</option></select></label></div></div>
+<div id="groups"></div>
+<div class="note" style="margin:9px 0">Scores compare each group with its own history. Zero is typical. Higher inflation means hotter prices. Amber cards use reference dates and potentially revised values. Select a group to inspect its inputs.</div>
+<div class="card">
+<div class="row"><div><div class="caps" id="category"></div><h2 id="heading"></h2></div><div class="controls">
+<label>Timing <select id="clock"><option value="release">Matched releases &amp; daily</option><option value="reference">Reference history</option></select></label>
+<label>History <select id="history"><option value="2400">All since 2006</option><option value="120">10 years</option><option value="60">5 years</option><option value="24">2 years</option></select></label></div></div>
+<p id="guide"></p><div id="story" class="hint"></div>
+<div class="charts"><div><h3>Condition score over time</h3><small>Signed standardized inputs · dashed line shows the saved workbook basket</small><div class="plot" id="path"></div></div>
+<div><h3>What drives the current reading?</h3><small>Contribution in score points · largest absolute contributions first</small><div class="plot" id="drivers"></div></div></div>
+<div class="row"><span class="note" id="sample"></span><div class="controls"><button id="export">Export history CSV</button><button id="save">Save selection</button><button id="restore">Load selection</button><input type="file" id="upload" accept=".json" hidden><button id="reset">Reset group</button></div></div>
+<div id="status" class="note" role="status"></div>
+</div>
+<div class="card">
+<div class="row"><div><h2>Choose the underlying indicators</h2><small id="selected"></small></div><div class="controls"><input id="search" placeholder="Filter name or ticker" aria-label="Search indicators">
+<select id="scope"><option value="group">Group &amp; selected</option><option value="selected">Selected only</option><option value="all">All indicators</option></select></div></div>
+<p>Check a row to include it. Choose All indicators to borrow a measure from another group. Change its sign if higher readings imply weakness. Click a name to inspect its history.</p>
+<div class="scroll"><table><thead><tr><th>Use</th><th class="left">Indicator &amp; selection rationale</th><th>Sign</th><th>Raw value</th><th>Period</th><th id="stampLabel">Known on</th><th>Signal</th><th>Signed z</th><th>Weight</th><th>Months</th><th>Max |r|</th></tr></thead><tbody id="table"></tbody></table></div>
+<p class="note">Months counts valid standardized readings since 2006. Max |r| is the largest absolute Pearson correlation with another selected input over the visible period, using 24 or more common months. High overlap can double-count one economic channel. Hover for the paired name.</p>
+<div class="line"><div class="row"><h3 id="previewName"></h3><select id="series"><option value="z">Signed z-score</option><option value="signal">Transformed signal</option><option value="raw">Underlying level</option></select></div><p id="explain"></p><div id="preview"></div></div>
+</div>
+<details class="card"><summary>Method, missing data and interpretation</summary>
+<p><b>Clock.</b> The dated basket uses the latest matched first releases or daily observations known at the cutoff. The reference basket describes past periods using current history. It cannot reconstruct real-time information. Do not splice the two baskets. The final month can be partial. Scores within 0.20 of zero are described as near normal for readability. This convention is not a statistical test.</p>
+<p><b>Transform first.</b> Averages smooth reported changes over the stated window. Change compares endpoints. Symmetric growth equals 200 × (current − previous) / (current + previous). Missing source periods break a window. Jobless claims use a four-week average with a negative sign.</p>
+<p><b>Scaling.</b> Each monthly signal is standardized using up to 120 prior monthly snapshots. Require at least 36 valid readings, or 12 for short direct AI series. Clip at ±3. Direct AI readings are provisional. Census AI use restarts at the November 2025 wording change. Long semiconductor histories provide separate context.</p>
+<p><b>Weights.</b> Equal means equal shares after scaling. Volatility adjustment uses the inverse standard deviation of monthly changes in standardized scores over the prior 36 months. Below 12 changes the weight factor is 1. Bound factors to 0.5–2, normalize and cap shares at 50%.</p>
+<p><b>Coverage.</b> Require two or more live inputs covering at least 60% of the selection. A missing series gets no weight. Never fill pre-launch periods with zeros. The maximum age is 7 days for daily, 14 for weekly, 24 for biweekly, 50 for monthly and 115 for quarterly data. A change in membership can move a score.</p>
+<p><b>Saving.</b> Save selection creates a local JSON file. Load it after a later build. To make a change permanent, edit Index Selection in the workbook, save it and run the two analysis scripts again. This page does not write to the workbook.</p>
+</details></main><script>
+const db=__DATA__;
+const $=id=>document.getElementById(id), keys=Object.keys(db.items), groups=Object.keys(db.groups),dates=db.dates;
+const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const num=Number.isFinite,fmt=(v,n=2)=>num(v)?v.toFixed(n):'—', signed=v=>num(v)?(v>0?'+':'')+fmt(v):'—';
+const percentage=v=>num(v)?fmt(v*100,1)+'%':'—';
+const color=v=>v>=0?'#00756e':'#b15a23',empty=message=>[{text:message,xref:'paper',yref:'paper',x:.5,y:.5,showarrow:false}];
+let group='Employment',preview='payroll_change',j=dates.length-1;
+const clocks={},baskets={};
+function defaults(g,c){
+ return Object.fromEntries(keys.filter(k=>db.items[k].group===g&&db.items[k][c]).map(k=>[k,db.items[k].sign]));
+}
+for(const g of groups){
+ baskets[g]={release:defaults(g,'release'),reference:defaults(g,'reference')};
+ clocks[g]=Object.keys(baskets[g].release).length?'release':'reference';
+}
+const get=(k,c,t)=>db.items[k][c+'Data']?.[t],live=(k,c,t)=>num(get(k,c,t)?.[1]);
+const pick=()=>baskets[group][clocks[group]];
+function compute(b,c,t,risk){
+ const included=Object.keys(b),a=included.filter(k=>live(k,c,t));
+ const result={n:a.length,need:Math.max(2,Math.ceil(.6*included.length)),w:{},impact:{},score:null};
+ if(a.length<result.need)return result;
+ const w=result.w;
+ let total=0;
+ for(const k of a){w[k]=risk?get(k,c,t)[2]:1;total+=w[k]}
+ for(const k of a)w[k]/=total;
+ const peak=a.find(k=>w[k]>.5);
+ if(peak){
+  const ratio=.5/(1-w[peak]);
+  for(const k of a)w[k]=k===peak ? .5 : w[k]*ratio;
+ }
+ result.score=0;
+ for(const k of a){
+  result.impact[k]=get(k,c,t)[1]*b[k]*w[k];
+  result.score+=result.impact[k];
+ }
+ return result;
+}
+const risk=()=>$('weights').value==='vol';
+function timeline(g){
+ const c=clocks[g],b=baskets[g][c];
+ return dates.map((_,t)=>compute(b,c,t,risk()));
+}
+const range=()=>Math.max(0,j+1-Number($('history').value));
+const subset=arr=>arr.slice(range(),j+1);
+function lines(id,traces,none){
+ const data=traces.map(([name,y,color,dash])=>({x:subset(dates),y:subset(y),type:'scatter',mode:'lines+markers',marker:{size:2.8},line:{color,width:dash?1.5:2.2,dash:dash?'dash':'solid'},name,connectgaps:false,hovertemplate:'%{x|%b %d, %Y} · %{y:,.3~f}<extra>'+esc(name)+'</extra>'}));
+ if(data.length===2)data.reverse();
+ Plotly.react(id,data,{...layout,hovermode:'x unified',xaxis:{type:'date',nticks:7,showgrid:false},yaxis:{...axis},annotations:data.some(d=>d.y.some(num))?[]:empty(none)},options);
+}
+const layout={margin:{l:38,r:14,t:14,b:36},font:{family:'Segoe UI,Arial',size:11,color:'#506677'},showlegend:false};
+const axis={automargin:true,gridcolor:'#e5edef',zerolinecolor:'#859aa6',tickformat:',.4~g',nticks:6},options={responsive:true,displayModeBar:false};
+function overview(){
+ $('groups').innerHTML=groups.map((g,i)=>{
+  const c=clocks[g],b=baskets[g][c],curr=compute(b,c,j,risk()),prev=compute(b,c,j-3,risk());
+  const v=curr.score,diff=num(v)&&num(prev.score)?signed(v-prev.score):'—';
+  const label=c==='reference'?'Reference':'Dated';
+  return '<button class="tile '+(g===group?'focus':'')+'" data-group="'+i+'"><div class="row"><strong>'+g+'</strong><span class="badge '+(c==='reference'?'ref':'')+'">'+label+'</span></div><div class="row"><span class="value '+(v<0?'neg':num(v)?'pos':'')+'">'+signed(v)+'</span><small>3M change '+diff+'</small></div><small>'+curr.n+' / '+Object.keys(b).length+' active · '+(g==='AI Activity'?'Provisional':g==='Inflation'?'Price pressure':'Relative activity')+'</small></button>';
+ }).join('');
+}
+function overlap(k,b,c){
+ let best=null,name='';
+ for(const other of Object.keys(b)){
+  if(k===other)continue;
+  let a=0,x=0,y=0,xx=0,yy=0,xy=0;
+  for(let t=range();t<=j;t++){
+   const u=get(k,c,t)?.[1],v=get(other,c,t)?.[1];
+   if(!num(u)||!num(v))continue;
+   a++;x+=u;y+=v;xx+=u*u;yy+=v*v;xy+=u*v
+  }
+  const r=Math.abs((a*xy-x*y)/Math.sqrt((a*xx-x*x)*(a*yy-y*y)));
+  if(a>=24&&num(r)&&(best===null||r>best)){best=r;name=db.items[other].name}
+ }
+ return '<td title="'+esc(name)+'">'+fmt(best)+'</td>';
+}
+function table(){
+ const b=pick(),c=clocks[group],current=compute(b,c,j,risk()),q=$('search').value.toLowerCase(),scope=$('scope').value;
+ $('stampLabel').textContent=c==='reference'?'Source date':'Known on';
+ $('selected').textContent=Object.keys(b).length+' selected · '+current.n+' active · '+current.need+' required';
+ const visible=keys.filter(k=>(scope==='all'||k in b||(scope==='group'&&db.items[k].group===group))&&[k,db.items[k].name,db.items[k].ticker].join(' ').toLowerCase().includes(q));
+ visible.sort((a,d)=>Number(d in b)-Number(a in b));
+ $('table').innerHTML=visible.map(k=>{
+  const a=db.items[k],r=get(k,c,j),on=k in b,sign=b[k]||a.sign,blocked=c==='release'&&!a.eligible;
+  const count=a[c+'Data']?.slice(0,j+1).filter(p=>num(p?.[1])).length||0;
+  const state=blocked?'Reference only':!r?'Absent or stale':!num(r[1])?'Window or history too short':a.timing==='Daily'?'Daily observation':c==='reference'?'Reference period':'Dated print';
+  return '<tr class="'+(on?'picked':'')+'"><td><input type="checkbox" aria-label="Include '+esc(a.name)+'" data-key="'+k+'" '+(on?'checked ':'')+(blocked?'disabled':'')+'></td><td class="left"><button class="link" data-preview="'+k+'">'+esc(a.name)+'</button><small>'+esc(a.ticker)+' · '+state+' · '+esc(a.team)+'</small><small>'+esc(a.note)+'</small></td><td><button data-flip="'+k+'" '+(on?'':'disabled')+'>'+(sign>0?'+':'−')+'</button></td><td>'+fmt(r?.[5],3)+'</td><td>'+(r?.[4]||'—')+'</td><td>'+(r?.[3]||'—')+'</td><td>'+fmt(r?.[0],3)+'</td><td>'+signed(num(r?.[1])?sign*r[1]:null)+'</td><td>'+percentage(current.w[k])+'</td><td>'+count+'</td>'+overlap(k,b,c)+'</tr>';
+ }).join('')||'<tr><td colspan="11">No matching indicators. Try All indicators or clear the filter.</td></tr>';
+}
+
+
+function inspect(){
+ const a=db.items[preview],clock=clocks[group],c=clock==='release'&&!a.eligible?'reference':clock;
+ const sign=pick()[preview]||a.sign,idx={z:1,signal:0,raw:5}[$('series').value];
+ const y=dates.map((_,t)=>{const x=get(preview,c,t)?.[idx];return num(x)?x*(idx===1?sign:1):null});
+ $('previewName').textContent=a.name+' · '+(c==='release'?'Dated observations':'Reference only');
+ $('explain').textContent=[a.publisher,a.freq,a.what,'Raw unit '+a.unit+'.',a.method+' over '+a.window+' readings.','Minimum '+a.minimum+' prior observations.',a.break_date?'Census question break on '+a.break_date+'.':''].join(' ');
+ lines('preview',[[a.name,y,'#00756e']],'No usable data for this period and transformation');
+}
+function render(){
+ overview();
+ const c=clocks[group],b=pick(),s=timeline(group),v=s[j],active=Object.keys(v.w);
+ $('clock').value=c;
+ $('category').textContent=c==='release'?'Matched releases and daily observations':'Reference periods · potentially revised';
+ $('heading').textContent=group+'   /   '+signed(v.score);
+ $('guide').textContent=db.groups[group];
+ const ranked=active.sort((x,y)=>Math.abs(v.impact[y])-Math.abs(v.impact[x]));
+ const biggest=ranked[0];
+ $('story').className='hint'+(c==='reference'?' ref':'');
+ $('story').textContent=!num(v.score)?'No score. '+v.n+' active inputs out of '+Object.keys(b).length+'. At least '+v.need+' are required. Check the clock and history below.':
+ (group==='Inflation'?'Inflation pressure':'The selected measure')+' is '+(Math.abs(v.score)<.2?'near its historical norm.':v.score>0?'above its historical norm.':'below its historical norm.')+' Largest contribution comes from '+db.items[biggest].name+' ('+signed(v.impact[biggest])+'). '+(c==='reference'?'These periods may predate public availability.':'')+(group==='AI Activity'?' Short sample. Treat direction as provisional.':'');
+ const base=db.scores[group+' | '+c]||dates.map(()=>null);
+ lines('path',[['Selected',s.map(a=>a.score),'#00756e'],['Workbook',base,'#a4aebe',true]],'Insufficient inputs for this clock');
+ const top=ranked.slice(0,7).reverse();
+ Plotly.react('drivers',[{type:'bar',orientation:'h',x:top.map(k=>v.impact[k]),y:top.map(k=>db.items[k].name),marker:{color:top.map(k=>color(v.impact[k]))},hovertemplate:'%{y}<br>%{x:+.3f} points<extra></extra>'}],
+ {...layout,xaxis:axis,yaxis:{automargin:true,type:'category',tickvals:top.map(k=>db.items[k].name),ticktext:top.map(k=>db.items[k].name.replace(/^(.{24}).{3,}$/,'$1…'))},annotations:top.length?[]:empty('No score available')},options);
+ const valid=subset(s).filter(d=>num(d.score)).length;
+ $('sample').textContent=valid+' / '+subset(s).length+' monthly scores in view · '+(v.n< Object.keys(b).length?'Incomplete coverage':'All chosen inputs live')+' · '+(j===dates.length-1&&db.partial?'Partial month':'Month end');
+ table();inspect();
+}
+function choose(g){
+ group=g;
+ preview=Object.keys(pick())[0]||keys.find(k=>db.items[k].group===g)||keys[0];
+ $('search').value='';$('scope').value='group';render();
+}
+$('groups').onclick=e=>{const t=e.target.closest('[data-group]');if(t)choose(groups[+t.dataset.group])};
+$('table').onchange=e=>{
+ const k=e.target.dataset.key;if(!k)return;
+ if(e.target.checked)pick()[k]=db.items[k].sign;else delete pick()[k];
+ preview=k;render()
+};
+$('table').onclick=e=>{
+ const k=e.target.dataset.flip,p=e.target.dataset.preview;
+ if(k){pick()[k]*=-1;preview=k;render()}
+ if(p){preview=p;inspect();$('previewName').scrollIntoView({block:'center'})}
+};
+$('stamp').textContent='US monitor   /   Pull through '+db.end+'   /   '+keys.length+' reviewed indicators';
+for(let i=j;i>=0;i--)$('date').add(new Option(dates[i],i));
+$('date').onchange=()=>{j=+$('date').value;render()};
+$('clock').onchange=()=>{clocks[group]=$('clock').value;choose(group)};
+$('weights').onchange=$('history').onchange=render;
+$('series').onchange=inspect;$('scope').onchange=$('search').oninput=table;
+$('reset').onclick=()=>{const c=clocks[group];baskets[group][c]=defaults(group,c);choose(group)};
+function download(name,body){
+ const t=document.createElement('a');t.href=URL.createObjectURL(new Blob([body]));t.download=name;t.click();setTimeout(()=>URL.revokeObjectURL(t.href),2000)
+}
+$('export').onclick=()=>{
+ const s=timeline(group);
+ download(group+'_'+clocks[group]+'.csv',['date,group,clock,weighting,score,active,selected',...s.slice(0,j+1).map((r,i)=>[dates[i],group,clocks[group],$('weights').value,r.score,r.n,Object.keys(pick()).length].join(','))].join('\r\n'))
+};
+$('save').onclick=()=>download('economic_selection.json',JSON.stringify({clocks,baskets,weights:$('weights').value},null,2));
+$('restore').onclick=()=>$('upload').click();
+$('upload').onchange=async e=>{
+ try{
+  const v=JSON.parse(await e.target.files[0].text());
+  if(!['equal','vol'].includes(v.weights))throw Error();
+  for(const g of groups){
+   if(!['reference','release'].includes(v.clocks[g]))throw Error();
+   for(const c of ['reference','release']){
+    const b=v.baskets[g][c];if(!b||Array.isArray(b)||typeof b!=='object')throw Error();
+    for(const [k,s] of Object.entries(b))if(!keys.includes(k)||![-1,1].includes(s)||(c==='release'&&!db.items[k].eligible))throw Error();
+   }
+  }
+  for(const g of groups){clocks[g]=v.clocks[g];baskets[g]=v.baskets[g]}
+  $('weights').value=v.weights;choose(group);$('status').textContent='Selection loaded.';
+ }catch{$('status').textContent='Invalid selection file. Check the indicator IDs, signs and timing.'}
+ e.target.value='';
+};
+choose(group);
+</script></body></html>
