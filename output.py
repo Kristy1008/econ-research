@@ -824,7 +824,6 @@ def workbook(path, meta, result, first, equal):
     change, acceleration = result["change"], result["acceleration"]
     chart_rows = {k: 5 + 15 * i for i, k in enumerate(primary)}
     end = len(scores) + 3
-    start = max(4, end - 59)
     bright = fmt("#244559", "#FFFFFF", True, underline=1, wrap=True)
     slate = fmt("#46677D", "#FFFFFF", True)
 
@@ -982,7 +981,7 @@ def workbook(path, meta, result, first, equal):
 
     sh = setup(
         "Charts",
-        "Score and acceleration    /    Last 60 snapshots",
+        "Score and acceleration    /    Monthly history",
         [11] * 16,
         "Left shows the score. Right shows its monthly change as a line and acceleration as bars. Both use score points. The last month may be partial.",
     )
@@ -1001,7 +1000,42 @@ def workbook(path, meta, result, first, equal):
         dest = "Tree!A1" if k == "Tree" else "Charts!A" + str(chart_rows[k] + 1)
         sh.write_url(2, 2 * n, "internal:" + dest, link, k)
     sh.set_row(2, 23)
-    sh.set_row(3, 6)
+    # Use sheet-local names so timestamped and renamed workbooks keep working.
+    sh.set_row(3, 27)
+    years = sorted(set(scores.index.year))
+    first_year = min(max(2015, years[0]), years[-1])
+    start = scores.index.searchsorted(pd.Timestamp(first_year, 1, 1))
+    sh.merge_range("A4:B4", "Start year", head)
+    selector = fmt("#FFF1BD", NAVY, True, size=12, align="center", border=1, border_color=TEAL)
+    sh.write_number("C4", first_year, selector)
+    sh.data_validation("C4", {
+        "validate": "list", "source": [str(year) for year in years],
+        "input_title": "Start year", "input_message": "Choose the first year shown on all charts.",
+        "error_message": "Choose a year from the list.",
+    })
+    w.define_name("Charts!PlotFirst",
+                  f'=MIN({len(scores)},1+COUNTIF(Summary!$A$5:$A${end+1},"<"&DATE(Charts!$C$4,1,1)))')
+
+    def chart_range(name, tab, column):
+        letter = "$" + col(column)
+        last = letter + "$" + str(end + 1)
+        w.define_name(f"Charts!{name}", f"=INDEX({tab}!{letter}$5:{last},Charts!PlotFirst):{tab}!{last}")
+        return "Charts!" + name
+
+    chart_dates = chart_range("PlotDates", "Summary", 0)
+    cached_dates = (scores.index[start:] - pd.Timestamp("1899-12-30")).days.tolist()
+    sh.merge_range("D4:H4", "", band)
+    sh.write_formula("D4", '=TEXT(INDEX(Charts!PlotDates,1),"yyyy-mm")&"  –  "&TEXT(MAX(Charts!PlotDates),"yyyy-mm-dd")',
+                     band, f"{scores.index[start]:%Y-%m}  –  {scores.index[-1]:%Y-%m-%d}")
+    sh.merge_range("I4:P4", "Change C4 to update all charts. Scores and rolling windows stay fixed.", tip)
+    chart_panels = {"Summary": scores, "Change": change, "Acceleration": acceleration,
+                    "Trend": scores[["Overall", kc.EX_AI]].rolling(3).mean()}
+
+    def chart_source(tab, key, column):
+        return dict(categories=chart_dates, categories_data=cached_dates,
+                    values=chart_range(f"Plot_{tab}_{column}", tab, column),
+                    values_data=[float(v) if valid(v) else None for v in chart_panels[tab][key].iloc[start:]])
+
     sh.repeat_rows(0, 3)
     sh.set_paper(9)
     sh.set_landscape()
@@ -1031,16 +1065,14 @@ def workbook(path, meta, result, first, equal):
             chart = w.add_chart({"type": "column" if offset else "line"})
 
             def add(ch, tab, name, bar=False):
-                args = dict(name=name, categories=[tab, start, 0, end, 0], values=[tab, start, j, end, j])
+                args = dict(name=name, **chart_source(tab, k, j))
                 if bar:
                     args.update(
                         fill={"color": "#7BBFB6"},
                         border={"none": True},
                         gap=40,
-                        points=[
-                            {"fill": {"color": "#E29476" if valid(v) and v < 0 else "#7BBFB6"}}
-                            for v in acceleration[k].iloc[-60:]
-                        ],
+                        invert_if_negative=True,
+                        invert_if_negative_color="#E29476",
                     )
                 else:
                     args["line"] = {"color": NAVY if offset else TEAL, "width": 1.8 if offset else 2.2}
@@ -1055,8 +1087,7 @@ def workbook(path, meta, result, first, equal):
             else:
                 if k in ("Overall", kc.EX_AI):
                     add(chart, "Summary", k)
-                    chart.add_series(dict(name="3-month mean", categories=["Trend", start, 0, end, 0],
-                                          values=["Trend", start, j + 2, end, j + 2],
+                    chart.add_series(dict(name="3-month mean", **chart_source("Trend", k, j + 2),
                                           line={"color": RUST, "width": 2.2}))
                     chart.set_legend({"position": "top", "font": {"size": 10}})
                 else:
@@ -1072,9 +1103,10 @@ def workbook(path, meta, result, first, equal):
             )
             chart.set_x_axis(
                 {
-                    "interval_unit": 12,
                     "text_axis": True,
-                    "num_format": "yyyy-mm",
+                    "interval_unit": 12,
+                    "major_tick_mark": "none",
+                    "num_format": "yyyy",
                     "label_position": "low",
                     "num_font": {"size": 9, "color": GRAY},
                     "line": {"color": "#8CA3AF"},
@@ -1093,7 +1125,7 @@ def workbook(path, meta, result, first, equal):
          "Flip ex AI", "Flip overall 3m", "Flip ex AI 3m", "AI active"],
     )
     series = scores[["Overall", kc.EX_AI]]
-    smooth = series.rolling(3).mean()
+    smooth = chart_panels["Trend"]
     panel = pd.concat([series, smooth], axis=1)
     flips = (panel * panel.shift() < 0).astype(float).where(panel.notna() & panel.shift().notna())
     for ix, (dt, values) in enumerate(panel.iterrows(), 4):

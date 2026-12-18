@@ -8,6 +8,10 @@ Use Python 3.12 on Windows, install requirements.txt and Bloomberg's Python SDK 
 4. In Excel, open Summary. Column A contains actual as-of dates. B is Overall, C is Overall ex AI, D through I show the six groups and J through U show the 12 subgroups. The selected indicators follow in basket order. Selection compares the original review to the current basket, including optional inputs and reference series. Other series appear last for comparison. Click an underlined heading for the two charts or open Tree for the weights. Change and Acceleration match the Summary columns. These tabs contain Excel formulas with saved results. Weights and Impact show allocations at each depth. A only excludes revised B history, and Equal changes the bottom-level weight rule.
 5. In the HTML Overview, select a group, a subgroup and an indicator. The left plot shows the score and an optional comparison. The right plot shows the monthly change as a line and acceleration as bars. The same controls work at all four levels. Use Other series to inspect additional readings. Basket editor updates Overview and Attribution immediately. The header shows how many selections differ from the default basket. Reloading the HTML or choosing Reset restores the defaults. The Excel snapshot stays unchanged.
 
+## Excel chart history
+
+**Charts!C4** sets the start year for every score, three-month mean, change and acceleration chart. The default is January 2015 or the nearest available year. Select another year in the yellow cell to update all charts in desktop Excel with automatic calculation enabled. Earlier observations still feed the statistics and remain in Summary. Shorter series start when data become available.
+
 ## Checking a rolling window in HTML
 
 - **As of** moves the cutoff. The dashboard computes each dated snapshot when it loads and when the settings change. A release can remain current across several snapshots. Its z-score only changes when the input or the settings change.
