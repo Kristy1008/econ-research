@@ -355,7 +355,7 @@ def release_workbook(bundle, meta, events, raw):
             sh = sheet(
                 "Basket",
                 "US indicator selection",
-                "All default and optional indicators. Dates show the first match in this pull. A is a dated first print. B is revised history on the parent release date. Derived values use two dated inputs.",
+                "Chg = current − previous. Pct = current / previous − 1. None = use the change as reported. Dates show the first match in this pull.",
                 [22, 35, 13, 22, 20, 23, 28, 24, 18, 18, 38, 18, 18, 43, 26],
                 [
                     "ID",
@@ -505,11 +505,11 @@ def guide():
         ),
         (
             "Revised warm-up",
-            "By default A + B uses earlier revised inputs for the z-score mean and SD only. Direct inputs need one dated reading, changes need two. No earlier history is used for AI. Later revisions can affect past scores and subsequent weights. Dated only omits this warm-up. A only excludes both B and warm-up.",
+            "By default A + B uses earlier revised inputs for the z-score mean and SD only. None needs one dated reading. Chg and Pct need two. No earlier history is used for AI. Later revisions can affect past scores and subsequent weights. Dated only omits this warm-up. A only excludes both B and warm-up.",
         ),
         (
             "Input transform",
-            "Use published growth, job additions and survey levels directly. Positive quantity levels use 100 × (current / previous − 1). Rate levels use point changes. Hours and signed flows use differences. Prints column R identifies the rule.",
+            "Chg = current − previous, including PMI and claims. Pct = current / previous − 1, expressed as a fraction. None = use the reported change directly, including MoM growth and payroll additions. See Prints column R.",
         ),
         (
             "Standardization",
@@ -914,15 +914,15 @@ def workbook(path, meta, result, first, equal):
     def input_formula(k, n):
         if not kc.needs_previous(k):
             return f"=E{n}"
-        if kc.TRANSFORMS[k] == "Percent change":
-            return f"=100*(E{n}/F{n}-1)"
+        if kc.TRANSFORMS[k] == "Pct":
+            return f"=E{n}/F{n}-1"
         return f"=E{n}-F{n}"
 
     sh = setup(
         "Prints",
         "Release ledger    /    A + B",
         [16, 16, 18, 17, 13, 13, 13, 10, 14, 14, 13, 10, 13, 13, 13, 35, 16, 28],
-        "Warm-up rows are revised reference values for estimating historical mean and SD only. No scores or dates are assigned to them. Q counts revised inputs. R explains the value in G.",
+        "Warm-up rows are revised reference values for estimating historical mean and SD only. No scores or dates are assigned to them. R shows the rule for G. Chg = difference. Pct = fractional growth. None = reported change.",
         [
             "ID",
             "Reference",
@@ -1327,12 +1327,12 @@ function sampleRule(key){
 function calculateLeaf(key,rows){
  const {weekly,quarter,window,minimum}=sampleRule(key),span=weekly?smoothing*4:quarter?1:smoothing;
  const seed=$('tier').value==='both'?(P.seeds[key]||[]):[];
- const rule=P.transforms[key],paired=P.paired.includes(key);
+ const rule=P.transforms[key],paired=rule!=='None';
  let changes=seed.slice(),signed=[],log=[],last=null;
  const refs=seed.length?P.seedDates[key].slice():[];
  for(const [day,ref,x,tier,parent] of rows){
  if(first&&tier==='B')continue;
- const d=!paired?x:rule==='Percent change'?(last>0?100*(x/last-1):null):sub(x,last);
+ const d=!paired?x:rule==='Pct'?(last>0?x/last-1:null):sub(x,last);
  const sample=changes.slice(-window),[mu,sd]=finite(d)?stats(sample,minimum):[null,null],z=finite(d)&&sd>1e-10?(d-mu)/sd:null;
  const warmN=Math.min(seed.length,Math.max(0,window-(changes.length-seed.length)));
  signed.push(finite(z)?z*(P.negative.includes(key)?-1:1):null);
@@ -1524,7 +1524,7 @@ function historyDetail(){
  return '<section class=box id=historyDetail><div class="row between"><h2>Mean and standard deviation by indicator</h2><span class=muted>As of '+dates[asof]+'</span></div>'+
  '<p>Each indicator uses its own prior transformed inputs. The current input is excluded. Groups combine indicator scores without another z-score.</p>'+
  '<div class=note><b>AI infrastructure</b> &nbsp; '+dcText+'</div>'+
- '<p style="margin-top:10px"><b>Minimum history</b> &nbsp; Other monthly indicators need '+hist+' inputs and weekly indicators need '+hist*4+'. Levels and reported growth need one dated reading. Changes need two. Below the minimum or with zero SD, the indicator has no score. Eligible peers split the weight if subgroup coverage is sufficient.</p>'+
+ '<p style="margin-top:10px"><b>Minimum history</b> &nbsp; Other monthly indicators need '+hist+' inputs and weekly indicators need '+hist*4+'. None needs one dated reading. Chg and Pct need two. Below the minimum or with zero SD, the indicator has no score. Eligible peers split the weight if subgroup coverage is sufficient.</p>'+
  table(['Indicator','Group','Frequency','Target','Minimum','In window','Used','Input periods','Revised¹','Mean','Sample SD','Status'],rows)+
  '<p style="margin-top:10px">Counts refer to inputs. Input periods show the first and last reference periods used. Gaps are possible. Mean and SD use transformed units. A full window describes history length only.</p>'+
  '<p style="margin-top:6px">¹ Revised counts extra older inputs used only for the mean and SD. B observations are tracked separately. If earlier history is allowed, an indicator can qualify with fewer dated releases. The separate weight calculation uses up to 120 prior monthly score changes and switches from equal weights after 36 valid changes per active member.</p></section>'
@@ -1595,7 +1595,7 @@ function detail(k){
  if(!t){put('details','No eligible release for this basis and date.');return}
  let notes=(t.tier==='B'?'B · Revised observation with a parent date from '+label(t.parent)+'. ':t.tier==='A-derived'?'Derived from two same-period first prints. ':'A · Bloomberg dated print. ')+(entry(k)?'':'The most recent observation has expired. ');
  put('details','<h2>'+esc(names[k].symbol)+' &nbsp; / &nbsp; '+t.day+'</h2><p>'+esc(notes)+' Mean and SD require '+(sampleRule(k).minimum===sampleRule(k).window?sampleRule(k).window:sampleRule(k).minimum+' to '+sampleRule(k).window)+' prior '+names[k].freq.toLowerCase()+' inputs. '+(finite(t.mu)?'Used '+t.n+' inputs from '+t.range+'. ':'')+historyStatus(k,entry(k))+'.</p>'+
- metrics([['Reading',num(t.x)],['Prior',num(t.last)],[P.transforms[k],fmt(t.d)],['Prior inputs',t.n],['Extra revised',t.warmN],['Past mean',num(t.mu)],['Past SD',num(t.sd)],['Raw z',fmt(t.z,4)],['Sign',P.negative.includes(k)?'−1':'+1'],['Capped',fmt(t.score,4)]])+
+ metrics([['Reading',num(t.x)],['Prior',num(t.last)],['Z input · '+P.transforms[k],fmt(t.d,5)],['Prior inputs',t.n],['Extra revised',t.warmN],['Past mean',num(t.mu)],['Past SD',num(t.sd)],['Raw z',fmt(t.z,4)],['Sign',P.negative.includes(k)?'−1':'+1'],['Capped',fmt(t.score,4)]])+
  table(['Release day','Period','Tier','Value','Previous','Z input','Prior n','Extra revised','Mean','SD','Raw z','Smooth','Score'],items.slice().reverse().map(u=>'<tr><td>'+u.day+'</td><td>'+u.ref+'</td><td>'+u.tier+'</td>'+[u.x,u.last,u.d,u.n,u.warmN,u.mu,u.sd,u.z,u.sm,u.score].map(v=>'<td>'+num(v,4)+'</td>').join('')+'</tr>')))
 }
 function tree(){
@@ -1644,7 +1644,7 @@ function basket(){
  const t=entry(k);
  return '<tr><td><input aria-label="'+esc(label(k))+'" type=checkbox onchange="toggle(\''+s+'\',\''+k+'\',this.checked)" '+(active[s].includes(k)?'checked':'')+'></td><td>'+button(s)+'</td><td>'+button(k)+'<p>'+esc(names[k].symbol)+'</p><p>'+P.transforms[k]+'</p>'+proxyBadge(k)+'</td>'+evidence(k)+'<td>'+(t?.tier||'—')+(t?'<p>'+t.day+'</p>':'')+'</td>'+cell(latest(k))+'<td>'+pct(weights[k]?.[asof])+'</td>'+cell(impact[k]?.[asof],4)+'</tr>'
  })) )+'</div>').join('');
- put('content',basisGuide()+content)
+ put('content',basisGuide()+'<p><b>Chg</b> = current − previous &nbsp; · &nbsp; <b>Pct</b> = current / previous − 1 &nbsp; · &nbsp; <b>None</b> = use the reported change directly</p>'+content)
 }
 function render(){
  asof=+$('asof').value;chartStart=$('from').value||P.start;if(chartStart<P.start)$('from').value=chartStart=P.start;
@@ -1705,7 +1705,6 @@ def dashboard(path, meta, result):
         proxies=PROXY_GUIDE,
         proxySources=PROXY_SOURCES,
         transforms=kc.TRANSFORMS,
-        paired=[k for k in events if kc.needs_previous(k)],
         seedDates={k: values.index.tolist() for k, values in historical.items()},
         seeds={k: values.tolist() for k, values in historical.items()},
         meta={key: meta["series"][key] for key in events},

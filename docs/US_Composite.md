@@ -19,13 +19,11 @@ The ID list in `key_calculations.TRANSFORMS` assigns one rule per dated series. 
 
 | Input rule | Examples | Number to standardize |
 | --- | --- | --- |
-| As reported | Retail sales growth, hourly earnings growth, payroll additions, real income and wage growth | Current reported or derived change |
-| Index level | ISM new orders, ISM prices paid, regional Fed surveys, confidence | Current index reading relative to its own history |
-| Percent change | Permits, housing starts, claims, vehicle sales, computer output, data center spending | `100*(current/previous-1)` |
-| Percentage point change | Unemployment, labor force participation, saving rate | Current rate minus prior rate, in points |
-| Absolute change | Hours, trade balance, net capital inflows | Current minus prior in native units |
+| Chg | ISM new orders, confidence, claims, unemployment, hours | Current − previous |
+| Pct | Permits, housing starts, vehicle sales, computer output, data center spending | `current/previous-1` |
+| None | Retail sales MoM, capex MoM, wage growth, payroll additions, real income growth | Use the supplied value |
 
-For example, hourly earnings growth of 0.4% after 0.2% enters as 0.4. A fall in unemployment from 4.3% to 4.1% enters as −0.2 percentage points. Reverse unemployment and claims signs after standardization. A positive survey score means above its own rolling mean, which can differ from the economic expansion threshold.
+Use one transform per series. ISM new orders moving from 50 to 53 gives +3. A quantity rising from 100 to 103 gives 0.03. A published MoM increase of 0.4% enters as 0.4 in Bloomberg percent units even if the previous release was 0.2%. Each input is standardized against its own history in the same units. Claims and unemployment signs reverse after standardization. Chg uses adjacent releases at the native frequency, including weekly claims. The separate four-release smoothing of weekly z-scores is unchanged.
 
 ## Excel calculation path
 
@@ -40,7 +38,7 @@ The pull saves US_Release_Data.xlsx under the configured data folder in us_activ
 
 First own release with initial value reports the earliest direct match in the pulled history. It does not promise uninterrupted coverage. A-derived uses two matched legs. B uses a revised observation and a parent date. Approved joint releases keep both periods when the later observation matches the separate announcement-date query. See Releases for the individual records. Reference history contains revised observations and must not be used as an event calendar.
 
-For a manual check, filter Releases by PERMIT and copy the last 62 values from column F in chronological order to A1 through A62 on a blank sheet. In B2 enter `=100*(A2/A1-1)` and fill down to B62. Compute `=(B62-AVERAGE(B2:B61))/STDEV(B2:B61)`. Clip the result to ±3 with the default settings. Check the latest PERMIT score in Prints and the Overview indicator chart. For initial claims use 240 earlier percentage changes per z-score, reverse the sign, average four consecutive signed z-scores and then clip.
+For a manual check, filter Releases by PERMIT and copy the last 62 values from column F in chronological order to A1 through A62 on a blank sheet. In B2 enter `=A2/A1-1` and fill down to B62. Compute `=(B62-AVERAGE(B2:B61))/STDEV(B2:B61)`. Clip the result to ±3 with the default settings. Check the latest PERMIT score in Prints and the Overview indicator chart. For initial claims use 240 earlier differences per z-score, reverse the sign, average four consecutive signed z-scores and then clip.
 
 ## Score history
 

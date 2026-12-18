@@ -56,10 +56,10 @@ if len(set(LEAVES)) != len(LEAVES):
     raise ValueError("A component occurs in more than one subgroup")
 
 
-# Classify by economic meaning. "%" can mean growth or a rate level.
+# Legacy transforms. Use None when Bloomberg already supplies the change.
 TRANSFORMS = {}
 for rule, ids in {
-    "As reported": """
+    "None": """
         ADP ADPUWKLY CICRTOT CorePPI FactoryProd HourlyMoM ImportPx LEImom MBA
         MTIBCHNG MWINCHNG NominalPCE PPI PayYoY PersIncome PvtJobs RetailEx
         RetailNoAuto USMMMNCH USPHTMOM capex_mom construction_mom core_cpi_mom
@@ -67,16 +67,15 @@ for rule, ids in {
         gdp_advance ip_mom orders_mom payroll_change pce_mom pce_yoy
         real_income_proxy real_pce_mom real_wage_proxy retail_mom
     """,
-    "Index level": """
+    "Chg": """
         BACTSAMFRBDAL CFNAI CHICAGO CONF ConsumerExp EMPIRE GACDFSA066MSFRBPHI
         ISMHire ISMPrices LANG MIEXP Michigan NAPMNPRC NFIB RCHSINDX USHBMIDX
         china_headline_pmi ism_manufacturing_pmi ism_orders ism_services_pmi
+        ICSA CCSA CIVPART JTSJOR JTSQUR Saving TCU U6RATE UNRATE AWHAETP TIC Trade
     """,
-    "Percent change": """
-        CCSA CPILFESL Chips Computers DC ETSLTOTL HOUST HSN1F ICSA PERMIT TOTALSA
+    "Pct": """
+        CPILFESL Chips Computers DC ETSLTOTL HOUST HSN1F PERMIT TOTALSA
     """,
-    "Percentage point change": "CIVPART JTSJOR JTSQUR Saving TCU U6RATE UNRATE",
-    "Absolute change": "AWHAETP TIC Trade",
 }.items():
     for key in ids.split():
         if key in TRANSFORMS:
@@ -85,7 +84,7 @@ for rule, ids in {
 
 
 def needs_previous(k):
-    return TRANSFORMS[k] not in ("As reported", "Index level")
+    return TRANSFORMS[k] != "None"
 
 
 def revised_history(raw, events, meta):
@@ -129,13 +128,13 @@ def revised_history(raw, events, meta):
 
 
 def transform_input(k, value, inspect=False):
-    """Use native units for growth and surveys. Keep percent changes in percent units."""
+    """Apply one transform per release. Pct returns a fraction, as in Legacy."""
     rule = TRANSFORMS[k]
-    if rule == "Percent change":
+    if rule == "Pct":
         if (value <= 0).any():
             raise ValueError(f"Non-positive quantity for {k}. Review before scoring.")
-        signal = 100 * (value / value.shift(1) - 1)
-    elif needs_previous(k):
+        signal = value / value.shift(1) - 1
+    elif rule == "Chg":
         signal = value.diff()
     else:
         signal = value.copy()
