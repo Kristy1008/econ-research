@@ -1,4 +1,4 @@
-"""Step 1. Pull Bloomberg into a local data bundle. Export the input workbook without scoring."""
+"""Step 1. Pull Bloomberg into a local data bundle. Export three paired Excel and Parquet histories and the release audit."""
 import argparse
 from collections import Counter, defaultdict
 from datetime import date, timedelta
@@ -691,8 +691,9 @@ def collect(offline=False, refresh=False):
         df.to_parquet(tmp)
         tmp.replace(bundle / (name + ".parquet"))
     (bundle / "metadata.json").write_text(json.dumps(content, ensure_ascii=False), encoding="utf8")
-    from output import release_workbook
+    from output import export_histories, release_workbook
 
+    export_histories(folder, content, events, raw_panel, benchmarks, BENCHMARKS)
     release_workbook(bundle, content, events, raw_panel)
     tmp = bundle.parent / "latest.partial"
     tmp.write_text(end)

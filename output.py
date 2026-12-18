@@ -294,6 +294,104 @@ def release_facts(meta, frames):
     return info
 
 
+def release_panels(events, raw):
+    """Pair each release with PX_LAST for its own reference date, including joint reports."""
+    dated = events.loc[events.tier.isin(["A", "B"])].sort_values(["published", "id", "reference"]).copy()
+    # Align the newest period on the last row of each day. Earlier simultaneous
+    # prints occupy extra rows above it. A missing PX_LAST keeps its own slot.
+    dated["slot"] = -dated.groupby(["published", "id"]).cumcount(ascending=False)
+    dates = raw.index.get_indexer(dated.reference)
+    columns = raw.columns.get_indexer(dated.id)
+    if (columns < 0).any():
+        raise ValueError("Missing reference history column for a dated series")
+    dated["last"] = np.nan
+    known = dates >= 0
+    dated.loc[known, "last"] = raw.to_numpy(copy=False)[dates[known], columns[known]]
+
+    def wide(rows, field):
+        panel = rows.pivot(index=["published", "slot"], columns="id", values=field).sort_index()
+        panel.index = panel.index.get_level_values("published")
+        return panel.reindex(columns=[k for k in raw if k in panel])
+
+    return wide(dated.loc[dated.tier == "A"], "value"), wide(dated, "last")
+
+
+def wide_excel(path, frame):
+    """Write the same columns and numeric cells as Parquet, without filling gaps."""
+    with xlsxwriter.Workbook(path, {"constant_memory": True}) as book:
+        sheet = book.add_worksheet("Data")
+        sheet.set_tab_color(TEAL)
+        sheet.freeze_panes(1, 1)
+        sheet.set_zoom(85)
+        sheet.set_column(0, 0, 16)
+        sheet.set_column(1, len(frame.columns) - 1, 25)
+        sheet.set_row(0, 54)
+        header = book.add_format(dict(bold=True, font_color="white", bg_color=TEAL,
+                                      text_wrap=True, valign="vcenter", indent=1))
+        day = book.add_format(dict(num_format="yyyy-mm-dd", bg_color=PALE, font_color=INK))
+        number = book.add_format(dict(num_format="#,##0.00######", font_color=INK))
+        for j, name in enumerate(frame.columns):
+            sheet.write_string(0, j, name, header)
+            sheet.write_comment(0, j, frame.attrs["notes"][name], {"width": 325, "height": 105})
+        sheet.autofilter(0, 0, len(frame), len(frame.columns) - 1)
+        values = frame.iloc[:, 1:].to_numpy(dtype=float)
+        for i, stamp in enumerate(frame["Date"]):
+            sheet.write_datetime(i + 1, 0, stamp.to_pydatetime(), day)
+            for j in np.flatnonzero(~np.isnan(values[i])):
+                sheet.write_number(i + 1, int(j) + 1, float(values[i, j]), number)
+
+
+def export_histories(folder, meta, events, raw, benchmarks, benchmark_info):
+    """Save reusable Bloomberg histories separately from the model's dated bundle."""
+    first, latest = release_panels(events, raw)
+    info = {**meta["series"], **benchmark_info}
+    # raw contains a separate PX_LAST request for each release series. Other
+    # columns retain their requested field, including several non-price estimates.
+    period = pd.concat([
+        raw[[k for k in raw if info[k]["cat"] == "Release" or info[k]["field"] == "PX_LAST"]],
+        benchmarks[[k for k in benchmarks if info[k]["field"] == "PX_LAST"]],
+    ], axis=1).sort_index().dropna(how="all")
+
+    parents = {}
+    inherited = events.loc[(events.tier == "B") & (events.id != events.parent)]
+    for (k, parent), rows in inherited.groupby(["id", "parent"]):
+        parents[k] = (f"Uses the {info[parent]['name']} release date for matched reference periods "
+                      f"from {rows.reference.min()} through {rows.reference.max()}.")
+    joint = "Repeated dates retain joint releases in reference order, newest on the last row."
+    tables = [
+        ("Actual_Release_Date_Initial_Value", first, "A only. Bloomberg ACTUAL_RELEASE. " + joint),
+        ("Actual_Release_Date_PX_LAST", latest,
+         "Current PX_LAST matched by reference period to the original announcement day. "
+         "May include revisions made later and matched parent report dates. " + joint),
+        ("Period_Date_PX_LAST", period,
+         "Economic reference date or market observation day. PX_LAST may include subsequent revisions."),
+    ]
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        for stem, panel, note in tables:
+            labels = [info[k]["name"] for k in panel]
+            if len({n.casefold() for n in ["Date", *labels]}) != len(labels) + 1:
+                raise ValueError(f"Duplicate indicator name in {stem}")
+            notes = {"Date": f"Through {meta['end']}. {note}"}
+            for k, name in zip(panel, labels):
+                field = "ACTUAL_RELEASE" if panel is first else "PX_LAST"
+                text = f"{info[k]['symbol']} | {field} | {k}"
+                if panel is latest and k in parents:
+                    text += "\n" + parents[k]
+                notes[name] = text
+            frame = panel.set_axis(labels, axis=1).reset_index(drop=True)
+            frame.insert(0, "Date", pd.to_datetime(panel.index).to_numpy())
+            frame.attrs = {"notes": notes, "cutoff": meta["end"]}
+            frame.to_parquet(Path(tmp) / (stem + ".parquet"), engine="pyarrow", index=False)
+            wide_excel(Path(tmp) / (stem + ".xlsx"), frame)
+        for path in sorted(Path(tmp).iterdir()):
+            dest = folder / path.name
+            try:
+                path.replace(dest)
+            except PermissionError as exc:
+                raise PermissionError(f"Close {dest} and rerun pull_data.py to refresh all exports.") from exc
+            print("Saved", dest)
+
+
 def release_workbook(bundle, meta, events, raw):
     """Pull-stage audit file, independent of the score calculation."""
     frames = dict(list(events.groupby("id")))
