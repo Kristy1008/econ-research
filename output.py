@@ -356,7 +356,7 @@ def release_workbook(bundle, meta, events, raw):
                 "Basket",
                 "US indicator selection",
                 "All default and optional indicators. Dates show the first match in this pull. A is a dated first print. B is revised history on the parent release date. Derived values use two dated inputs.",
-                [22, 35, 13, 22, 20, 23, 28, 24, 18, 18, 38, 18, 18, 43],
+                [22, 35, 13, 22, 20, 23, 28, 24, 18, 18, 38, 18, 18, 43, 26],
                 [
                     "ID",
                     "Indicator",
@@ -372,6 +372,7 @@ def release_workbook(bundle, meta, events, raw):
                     "First B release",
                     "Last B release",
                     "Indicator Index Used",
+                    "Input to z-score",
                 ],
             )
             for i, k in enumerate(order, 3):
@@ -396,16 +397,17 @@ def release_workbook(bundle, meta, events, raw):
                         f["first_b"],
                         f["last_b"],
                         "\n".join(f["indices"]) or "Unverified",
+                        kc.TRANSFORMS[k],
                     ],
                     (8, 9, 11, 12),
                     max(48, 19 * len(f["indices"]) + 14),
                 )
-            sh.autofilter(2, 0, i, 13)
+            sh.autofilter(2, 0, i, 14)
             sh = sheet(
                 "Releases",
                 "Dated input values",
                 "Filter by ID and keep reference periods in ascending order. Same-day releases keep each period. The parent date applies to B only. All inputs appear here, including the legs of derived measures.",
-                [22, 38, 17, 17, 15, 19, 16, 46, 34, 26],
+                [22, 38, 17, 17, 15, 19, 16, 46, 34, 26, 26],
                 [
                     "ID",
                     "Indicator",
@@ -417,6 +419,7 @@ def release_workbook(bundle, meta, events, raw):
                     "Source",
                     "Parent or inputs",
                     "Bloomberg ticker",
+                    "Input to z-score",
                 ],
             )
             for i, t in enumerate(events.sort_values(["id", "reference"]).itertuples(), 3):
@@ -435,15 +438,16 @@ def release_workbook(bundle, meta, events, raw):
                         t.source,
                         t.parent if t.tier != "A" else "",
                         m["symbol"],
+                        kc.TRANSFORMS[t.id],
                     ],
                     (2, 3),
                     29,
                 )
-            sh.autofilter(2, 0, i, 9)
+            sh.autofilter(2, 0, i, 10)
             sh = sheet(
                 "Reference history",
                 "Bloomberg observation history",
-                "Economic observations only. PX_LAST may be revised. Reference dates are not announcement dates. The model can draw earlier changes from these values for its historical mean and SD.",
+                "Economic observations only. PX_LAST may be revised. Reference dates are not announcement dates. The model can draw earlier inputs from these values for its historical mean and SD.",
                 [24, 40, 19, 21, 22, 27, 21],
                 ["ID", "Indicator", "Reference date", "Historical value", "Unit", "Ticker", "Field"],
             )
@@ -469,11 +473,11 @@ def guide():
     return [
         (
             "Question",
-            "How strong are the latest changes relative to their own history? A positive reading can reflect a smaller decline. Scores are dimensionless and do not predict GDP, earnings or returns.",
+            "How strong are the latest readings relative to their own history? A positive reading can reflect a smaller decline. Scores are dimensionless and do not predict GDP, earnings or returns.",
         ),
         (
             "Overall",
-            "Average of the available growth groups and the negative of Inflation. At least three growth groups and Inflation are required. A higher price score signals stronger inflation pressure relative to historical changes. Activity excludes prices.",
+            "Average of the available growth groups and the negative of Inflation. At least three growth groups and Inflation are required. A higher price score signals stronger inflation pressure relative to its history. Activity excludes prices.",
         ),
         (
             "Reading the tree",
@@ -501,11 +505,15 @@ def guide():
         ),
         (
             "Revised warm-up",
-            "By default A + B uses earlier revised Bloomberg changes for the z-score mean and SD only. The first score needs two dated readings. No earlier history is used for AI. Later revisions can affect past scores and subsequent weights. Dated only omits this warm-up. A only excludes both B and warm-up.",
+            "By default A + B uses earlier revised inputs for the z-score mean and SD only. Direct inputs need one dated reading, changes need two. No earlier history is used for AI. Later revisions can affect past scores and subsequent weights. Dated only omits this warm-up. A only excludes both B and warm-up.",
         ),
         (
             "Input transform",
-            "Latest minus previous available native-period value. The historical sample excludes the current change. Weekly history and smoothing use four slots per month. A quarterly comparison uses one slot per quarter. Gaps can span periods. A zero SD gives a blank.",
+            "Use published growth, job additions and survey levels directly. Positive quantity levels use 100 × (current / previous − 1). Rate levels use point changes. Hours and signed flows use differences. Prints column R identifies the rule.",
+        ),
+        (
+            "Standardization",
+            "Subtract the mean of prior transformed inputs and divide by their sample SD. Exclude the current input. Weekly history uses four slots per month. Gaps can span periods. A zero SD gives a blank.",
         ),
         (
             "Timing",
@@ -533,7 +541,7 @@ def guide():
         ),
         (
             "Reproduction",
-            "Run pullPY.py to update data, then main.py to compute both reports. Parameters and membership are in main.py and key_calculations.py. This workbook records the run. Summary, Change, Acceleration and weight panels are numeric snapshots. Use HTML for alternative assumptions.",
+            "Run pullPY.py to update data, then main.py to compute both reports. Parameters and membership are in main.py and key_calculations.py. This workbook records the run. Prints feeds Summary, Change, Acceleration and Impact. Local weights, eligible cells and alternative runs are fixed by Python. Rerun for a different basket.",
         ),
         (
             "Saving source",
@@ -586,6 +594,7 @@ def workbook(path, meta, result, first, equal):
             "Tree",
             "Change",
             "Acceleration",
+            "Local",
             "Weights",
             "Impact",
             "A only",
@@ -638,7 +647,7 @@ def workbook(path, meta, result, first, equal):
         for s in subs:
             treeorder.extend([s, *kc.MEMBERS[s]])
     order = treeorder + ["Activity", "Saving"]
-    order.extend(k for k in scores if k not in order and k != "Household lens")
+    order.extend(k for k in scores if k not in order)
     lastdate = meta["end"]
 
     def write(sh, r, c, value, sty):
@@ -665,6 +674,48 @@ def workbook(path, meta, result, first, equal):
             return "Inputs   /   " + kc.PARENT[k]
         return "Other series   /   outside the basket"
 
+    # Locate each monthly reading in Prints by reference, including joint reports.
+    ledger_rows = {}
+    cursor = 5
+    for k in order:
+        if k in result["ledger"]:
+            cursor += len(result["seeds"].get(k, []))
+            refs = result["ledger"][k].reference
+            ledger_rows[k] = dict(zip(refs, range(cursor, cursor + len(refs))))
+            cursor += len(refs)
+    score_cols = {k: col(i) for i, k in enumerate(primary + monitors, 1)}
+    weight_cols = {k: col(i) for i, k in enumerate(primary[1:], 1)}
+    ref_panel = {k: frame.reference.loc[scores.index].tolist() for k, frame in result["observed"].items()}
+
+    def report_formula(tab, k, n):
+        c = score_cols[k]
+        if tab in ("Change", "Acceleration"):
+            source = "Summary" if tab == "Change" else "Change"
+            return f"={source}!{c}{n}-{source}!{c}{n-1}"
+        if tab == "Summary":
+            if k == "Overall":
+                return f"=SUM(Impact!B{n}:G{n})"
+            if k == "Activity":
+                return f"=AVERAGE(C{n}:G{n})"
+            if k in group or k in kc.SUBS:
+                kids = list(kc.TREE[k]) if k in group else kc.MEMBERS[k]
+                a, b = kids[0], kids[-1]
+                values = f"{score_cols[a]}{n}:{score_cols[b]}{n}"
+                weights = f"Local!{weight_cols[a]}{n}:{weight_cols[b]}{n}"
+                return f"=SUMPRODUCT({values},{weights})"
+            ref = ref_panel[k][n - 5]
+            return f"=Prints!O{ledger_rows[k][ref]}"
+        if tab == "Weights":
+            parent = kc.PARENT[k]
+            path = "" if parent == "Overall" else f"*{weight_cols[parent]}{n}"
+            return f"=Local!{weight_cols[k]}{n}{path}"
+        if tab == "Impact":
+            g = k
+            while g not in group:
+                g = kc.PARENT[g]
+            sign = "-" if g == "Inflation" else ""
+            return f"={sign}Summary!{c}{n}*Weights!{weight_cols[k]}{n}"
+
     for tab, df, caption, explain in [
         (
             "Summary",
@@ -683,6 +734,12 @@ def workbook(path, meta, result, first, equal):
             acceleration,
             "Acceleration    /    Change in the monthly move",
             "This month's score change minus last month's change. A rising score can have negative acceleration. Used only for charts and interpretation.",
+        ),
+        (
+            "Local",
+            result["local"],
+            "Local weights    /    Share of immediate parent",
+            "Python fixes membership, risk estimates and caps for this run. Summary multiplies each child score by its share here. Each active family sums to 100%.",
         ),
         (
             "Weights",
@@ -710,7 +767,7 @@ def workbook(path, meta, result, first, equal):
         ),
     ]:
         names = [k for k in primary + monitors if k in df]
-        if tab in ("Weights", "Impact"):
+        if tab in ("Local", "Weights", "Impact"):
             names = [k for k in names if k in primary]
         sh = setup(tab, caption + "     ·     " + lastdate, [16] + [21] * len(names), explain)
         sh.set_row(2, 24)
@@ -742,7 +799,12 @@ def workbook(path, meta, result, first, equal):
             sh.write_datetime(ix, 0, dt.to_pydatetime(), date_cell)
             for j, value in enumerate(values, 1):
                 rank = 3 if names[j - 1] == "Overall" else 2 if ix == end else ix % 2
-                write(sh, ix, j, value, style(rank, PCT if tab == "Weights" else NUM))
+                sty = style(rank, PCT if tab in ("Local", "Weights") else NUM)
+                expr = report_formula(tab, names[j - 1], ix + 1) if valid(value) else None
+                if expr:
+                    sh.write_formula(ix, j, expr, sty, float(value))
+                else:
+                    write(sh, ix, j, value, sty)
         sh.autofilter(3, 0, end, len(names))
         sh.print_area(0, 0, end, min(7, len(names)))
         if tab == "Summary":
@@ -792,7 +854,12 @@ def workbook(path, meta, result, first, equal):
             (10, 12, "1m change", change[k].iloc[-1]),
             (13, 15, "Acceleration", acceleration[k].iloc[-1]),
         ]:
-            sh.merge_range(row, a, row, b, label + "   " + (f"{val:+.4f}" if valid(val) else "—"), head)
+            card = label + "   " + (f"{val:+.4f}" if valid(val) else "—")
+            sh.merge_range(row, a, row, b, card, head)
+            if valid(val):
+                src = "Summary" if label == "Score" else "Change" if label == "1m change" else "Acceleration"
+                expr = f'="{label}   "&TEXT({src}!{score_cols[k]}{end+1},"+0.0000;-0.0000;0.0000")'
+                sh.write_formula(row, a, expr, head, card)
         for offset in (0, 8):
             chart = w.add_chart({"type": "column" if offset else "line"})
 
@@ -844,11 +911,18 @@ def workbook(path, meta, result, first, equal):
             sh.insert_chart(row + 1, offset, chart, {"x_offset": 4, "y_offset": 4})
     sh.print_area(0, 0, max(chart_rows.values()) + 14, 15)
 
+    def input_formula(k, n):
+        if not kc.needs_previous(k):
+            return f"=E{n}"
+        if kc.TRANSFORMS[k] == "Percent change":
+            return f"=100*(E{n}/F{n}-1)"
+        return f"=E{n}-F{n}"
+
     sh = setup(
         "Prints",
         "Release ledger    /    A + B",
-        [16, 16, 18, 17, 13, 13, 13, 10, 14, 14, 13, 10, 13, 13, 13, 35, 16],
-        "Warm-up rows are revised reference values for estimating historical mean and SD only. No scores or dates are assigned to them. Column Q counts revised warm-up changes inside each lookback.",
+        [16, 16, 18, 17, 13, 13, 13, 10, 14, 14, 13, 10, 13, 13, 13, 35, 16, 28],
+        "Warm-up rows are revised reference values for estimating historical mean and SD only. No scores or dates are assigned to them. Q counts revised inputs. R explains the value in G.",
         [
             "ID",
             "Reference",
@@ -856,7 +930,7 @@ def workbook(path, meta, result, first, equal):
             "Tier",
             "Value",
             "Previous",
-            "Change",
+            "Z input",
             "Prior n",
             "Mean",
             "Sample SD",
@@ -867,6 +941,7 @@ def workbook(path, meta, result, first, equal):
             "Score",
             "Date source or inputs",
             "Warm-up n",
+            "Input rule",
         ],
     )
     first_row = {}
@@ -875,14 +950,18 @@ def workbook(path, meta, result, first, equal):
     for k in [k for k in order if k in result["ledger"]]:
         frame = result["ledger"][k]
         seed = result["seeds"].get(k, [])
+        warm = kc.warm_inputs(k, seed)
         for index, (ref, value) in enumerate(seed):
             sh.write(rr, 0, k, style(1))
             sh.write(rr, 1, ref, style(4))
             sh.write(rr, 3, "Warm-up", style(4))
             sh.write(rr, 4, value, style(4, RAW))
             sh.write(rr, 15, "Revised history only", style(4))
+            sh.write(rr, 17, kc.TRANSFORMS[k], style(4))
             if index:
-                sh.write_formula(rr, 6, f"=E{rr+1}-E{rr}", style(4, NUM), value - seed[index - 1][1])
+                sh.write_formula(rr, 5, f"=E{rr}", style(4, RAW), seed[index - 1][1])
+            if ref in warm:
+                sh.write_formula(rr, 6, input_formula(k, rr + 1), style(4, NUM), float(warm[ref]))
             rr += 1
         first_row[k] = rr + 1
         meta_k = meta["series"][k]
@@ -894,13 +973,21 @@ def workbook(path, meta, result, first, equal):
             sign = -1 if k in kc.NEGATIVE else 1
             sh.write(rr, 11, sign, style(1, "0"))
             sh.write(rr, 15, t.parent, style(1))
-            sh.write(rr, 7, t.n, style(1, "0"))
+            sh.write(rr, 17, kc.TRANSFORMS[k], style(1))
             sh.write(rr, 16, t.warm_n, style(4 if t.warm_n else 1, "0"))
             if i:
                 sh.write_formula(rr, 5, f"=E{n-1}", style(0, RAW), frame.value.iloc[i - 1])
-                sh.write_formula(rr, 6, f"=E{n}-F{n}", style(0, NUM), t.change)
+            if valid(t.signal):
+                sh.write_formula(rr, 6, input_formula(k, n), style(0, NUM), t.signal)
+            # A change needs one blank at the first live row. COUNT, AVERAGE
+            # and STDEV ignore that blank and never cross the vintage boundary.
+            gap = int(kc.needs_previous(k) and i > 0 and t.warm_n > 0)
+            rg = f"G{n-t.n-gap}:G{n-1}"
+            if t.n:
+                sh.write_formula(rr, 7, "=COUNT(" + rg + ")", style(1, "0"), t.n)
+            else:
+                sh.write(rr, 7, 0, style(1, "0"))
             if valid(t.sd):
-                rg = f"G{n-t.n-int(t.warm_n>0)}:G{n-1}"
                 sh.write_formula(rr, 8, "=AVERAGE(" + rg + ")", style(0, NUM), t.mean)
                 sh.write_formula(rr, 9, "=STDEV(" + rg + ")", style(0, NUM), t.sd)
             if valid(t.z):
@@ -919,7 +1006,7 @@ def workbook(path, meta, result, first, equal):
                     sh.write_formula(rr, j, formula, style(2 if j == 14 else 0, NUM), v)
             rr += 1
         last_row[k] = rr
-    sh.autofilter(3, 0, rr - 1, 16)
+    sh.autofilter(3, 0, rr - 1, 17)
     sh = setup(
         "Tree",
         "Attribution    /    overall to individual",
@@ -985,7 +1072,8 @@ def workbook(path, meta, result, first, equal):
             (7, first["scores"][k].iloc[-1]),
             (8, equal["scores"][k].iloc[-1]),
         ]:
-            write(sh, row, j, v, style(b, NUM))
+            src = {2: "Change", 3: "Acceleration", 7: "'A only'", 8: "Equal"}[j]
+            formula(j, f"{src}!{score_cols[k]}{end+1}", v)
         rule = (
             "Equal by group"
             if not level
@@ -997,7 +1085,7 @@ def workbook(path, meta, result, first, equal):
             formula(6, "B5", latest[k])
         else:
             loc = result["local"][k].iloc[-1]
-            write(sh, row, 4, loc, style(b, PCT))
+            formula(4, f"Local!{weight_cols[k]}{end+1}", loc, PCT)
             formula(5, f"E{n}*F{idx[parent]}", result["effective"][k].iloc[-1], PCT)
             invert = k == "Inflation" or parent == "Inflation" or kc.PARENT.get(parent) == "Inflation"
             formula(6, ("-" if invert else "") + f"B{n}*F{n}", result["impact"][k].iloc[-1])
@@ -1012,7 +1100,7 @@ def workbook(path, meta, result, first, equal):
         "Coverage",
         "Coverage    /    selected, optional and reference",
         [40, 23, 22, 21, 18, 16, 14, 16, 16, 16, 18, 16, 17, 19, 15, 15, 15, 15, 15, 15, 15, 22],
-        "Click an indicator to inspect Prints. Columns O to V show how many prior changes enter the mean and sample SD at the cutoff. The current change is excluded. Only data centers can use a shorter window.",
+        "Click an indicator to inspect Prints. Columns O to V show how many prior inputs enter the mean and sample SD at the cutoff. The current input is excluded. Only data centers can use a shorter window.",
         [
             "Series",
             "ID",
@@ -1028,10 +1116,10 @@ def workbook(path, meta, result, first, equal):
             "Latest score",
             "B in z window",
             "Ticker",
-            "Target changes",
-            "Minimum changes",
-            "Prior changes in window",
-            "Changes used for mean & SD",
+            "Target inputs",
+            "Minimum inputs",
+            "Prior inputs in window",
+            "Inputs used for mean & SD",
             "Of which extra revised",
             "Prior mean",
             "Prior sample SD",
@@ -1044,12 +1132,13 @@ def workbook(path, meta, result, first, equal):
             "B parent indicator",
             "First B date",
             "Last B date",
+            "Input rule",
         ],
     )
     sh.set_row(3, 56)
     sh.set_column(13, 13, 42)
     sh.set_column(22, 22, 44)
-    sh.set_column(23, 29, 23)
+    sh.set_column(23, 30, 26)
     allkeys = [k for k in order if k in meta["series"]] + [k for k in meta["series"] if k not in order]
     for i, k in enumerate(allkeys, 4):
         m = meta["series"][k]
@@ -1089,7 +1178,7 @@ def workbook(path, meta, result, first, equal):
             ready = valid(t["mean"]) and valid(t.sd)
             if not valid(t.published):
                 status = "No current release"
-            elif not valid(t.change):
+            elif not valid(t.signal):
                 status = "Need two releases"
             elif t.n < minimum:
                 status = f"Need {minimum-int(t.n)} more"
@@ -1122,11 +1211,12 @@ def workbook(path, meta, result, first, equal):
                     info["parent"],
                     info["first_b"],
                     info["last_b"],
+                    kc.TRANSFORMS[k],
                 ]
             )
         for j, v in enumerate(values, 1):
             write(sh, i, j, v, style(i % 2, NUM if j in (11, 19, 20) else None, wrap=True))
-    sh.autofilter(3, 0, len(allkeys) + 3, 29)
+    sh.autofilter(3, 0, len(allkeys) + 3, 30)
     sh = setup(
         "Method",
         "Construction notes",
@@ -1237,17 +1327,19 @@ function sampleRule(key){
 function calculateLeaf(key,rows){
  const {weekly,quarter,window,minimum}=sampleRule(key),span=weekly?smoothing*4:quarter?1:smoothing;
  const seed=$('tier').value==='both'?(P.seeds[key]||[]):[];
+ const rule=P.transforms[key],paired=P.paired.includes(key);
  let changes=seed.slice(),signed=[],log=[],last=null;
  const refs=seed.length?P.seedDates[key].slice():[];
  for(const [day,ref,x,tier,parent] of rows){
  if(first&&tier==='B')continue;
- const d=sub(x,last),sample=changes.slice(-window),[mu,sd]=finite(d)?stats(sample,minimum):[null,null],z=finite(d)&&sd>1e-10?(d-mu)/sd:null;
+ const d=!paired?x:rule==='Percent change'?(last>0?100*(x/last-1):null):sub(x,last);
+ const sample=changes.slice(-window),[mu,sd]=finite(d)?stats(sample,minimum):[null,null],z=finite(d)&&sd>1e-10?(d-mu)/sd:null;
  const warmN=Math.min(seed.length,Math.max(0,window-(changes.length-seed.length)));
  signed.push(finite(z)?z*(P.negative.includes(key)?-1:1):null);
  const sm=finite(z)?mean(signed.slice(-span).filter(finite)):null;
  let score=finite(sm)?Math.min(limit,Math.max(-limit,sm)):null;
  const n=sample.length,range=n?refs.at(-n)+' – '+refs.at(-1):'—';
- log.push({day,ref,x,tier,parent,last,d,mu,sd,z,sm,score,n,range,warmN,b:tier==='B'||log.slice(-span).some(a=>a.tier==='B')});if(finite(d)){changes.push(d);refs.push(ref)}last=x
+ log.push({day,ref,x,tier,parent,last,d,mu,sd,z,sm,score,n,range,warmN,b:tier==='B'||log.slice(Math.max(0,log.length-span+1-Number(paired))).some(a=>a.tier==='B')});if(finite(d)){changes.push(d);refs.push(ref)}last=x
  }
  ledger[key]=log;let j=-1,age=weekly?28:quarter?125:92;
  datesIdx[key]=dates.map(t=>{while(j+1<log.length&&log[j+1].day<=t)j++;return j>=0&&dateNum(t)-dateNum(log[j].day)<=age?j:-1});
@@ -1430,12 +1522,12 @@ function historyDetail(){
  if(rule.minimum<rule.window)dcText+=' and use each additional change up to '+rule.window;
  dcText+='. '+(dc?'Currently '+dc.n+' are available in the window. ':'')+'Chips and computers each need '+hist+'. AI uses no extra revised history.';
  return '<section class=box id=historyDetail><div class="row between"><h2>Mean and standard deviation by indicator</h2><span class=muted>As of '+dates[asof]+'</span></div>'+
- '<p>Each indicator uses its own prior changes. The current change is excluded. Groups combine indicator scores without another z-score.</p>'+
+ '<p>Each indicator uses its own prior transformed inputs. The current input is excluded. Groups combine indicator scores without another z-score.</p>'+
  '<div class=note><b>AI infrastructure</b> &nbsp; '+dcText+'</div>'+
- '<p style="margin-top:10px"><b>Minimum history</b> &nbsp; Other monthly indicators need '+hist+' changes and weekly indicators need '+hist*4+'. At least two dated readings are required. Below the minimum or with zero SD, the indicator has no score. Eligible peers split the weight if subgroup coverage is sufficient.</p>'+
- table(['Indicator','Group','Frequency','Target','Minimum','In window','Used','Change periods','Revised¹','Mean','Sample SD','Status'],rows)+
- '<p style="margin-top:10px">Counts are changes, not calendar months. Change periods show the reference periods of the first and last changes used. Gaps are possible. Mean and sample SD use the original units. A full window describes history length only.</p>'+
- '<p style="margin-top:6px">¹ Revised counts extra older changes used only for the mean and SD. B observations are tracked separately. If earlier history is allowed, an indicator can qualify with fewer dated releases. The separate weight calculation uses up to 120 prior monthly score changes and switches from equal weights after 36 valid changes per active member.</p></section>'
+ '<p style="margin-top:10px"><b>Minimum history</b> &nbsp; Other monthly indicators need '+hist+' inputs and weekly indicators need '+hist*4+'. Levels and reported growth need one dated reading. Changes need two. Below the minimum or with zero SD, the indicator has no score. Eligible peers split the weight if subgroup coverage is sufficient.</p>'+
+ table(['Indicator','Group','Frequency','Target','Minimum','In window','Used','Input periods','Revised¹','Mean','Sample SD','Status'],rows)+
+ '<p style="margin-top:10px">Counts refer to inputs. Input periods show the first and last reference periods used. Gaps are possible. Mean and SD use transformed units. A full window describes history length only.</p>'+
+ '<p style="margin-top:6px">¹ Revised counts extra older inputs used only for the mean and SD. B observations are tracked separately. If earlier history is allowed, an indicator can qualify with fewer dated releases. The separate weight calculation uses up to 120 prior monthly score changes and switches from equal weights after 36 valid changes per active member.</p></section>'
 }
 function coverageTable(){
  let items=['Overall',...groups];
@@ -1465,9 +1557,9 @@ function coverageTable(){
  });
  return '<section class=box id=coverage><div class="row between"><h2>Score history and coverage</h2><button onclick="fullHistory()">Show full history</button></div>'+
  '<p>'+P.start+' to '+dates[asof]+'. Select any date range to plot it. This table uses the current basket and as-of date, regardless of chart start. '+note+'</p>'+
- table(['Measure','Any score','Months','All branches','All selected inputs','Live / selected','Mean & SD · inputs × changes','B inputs'],rows)+
+ table(['Measure','Any score','Months','All branches','All selected inputs','Live / selected','Mean & SD · inputs × observations','B inputs'],rows)+
  '<div class=note><b>How to compare dates</b> &nbsp; All branches means six groups for Overall and both subgroups for each group. All selected inputs is a separate test requiring every selected indicator to contribute. A break indicates missing coverage.</div>'+
- '<p style="margin-top:12px">The shaded column shows how many active indicators use each history length. For example, 2 × 60 monthly means two indicators each use 60 previous monthly changes. B inputs use revised data with a parent release date. The last month may be incomplete.</p>'+
+ '<p style="margin-top:12px">The shaded column shows how many active indicators use each history length. For example, 2 × 60 monthly means two indicators each use 60 previous monthly inputs. B inputs use revised data with a parent release date. The last month may be incomplete.</p>'+
  '<p style="margin-top:9px"><b>AI infrastructure</b> &nbsp; '+ai.join(' &nbsp; / &nbsp; ')+'. These are the first available component scores. Two active inputs are required for the group. All three are B proxies. Data centers can start with '+Math.min(hist,24)+' prior changes. Missing groups receive no allocation.</p></section>'+historyDetail()
 }
 function fullHistory(){
@@ -1502,9 +1594,9 @@ function detail(k){
  plot('raw',[[label(k),items.map(r=>r.x),items.map(r=>r.day)]],[navy],318);
  if(!t){put('details','No eligible release for this basis and date.');return}
  let notes=(t.tier==='B'?'B · Revised observation with a parent date from '+label(t.parent)+'. ':t.tier==='A-derived'?'Derived from two same-period first prints. ':'A · Bloomberg dated print. ')+(entry(k)?'':'The most recent observation has expired. ');
- put('details','<h2>'+esc(names[k].symbol)+' &nbsp; / &nbsp; '+t.day+'</h2><p>'+esc(notes)+' Mean and SD require '+(sampleRule(k).minimum===sampleRule(k).window?sampleRule(k).window:sampleRule(k).minimum+' to '+sampleRule(k).window)+' prior '+names[k].freq.toLowerCase()+' changes. '+(finite(t.mu)?'Used '+t.n+' changes from '+t.range+'. ':'')+historyStatus(k,entry(k))+'.</p>'+
- metrics([['Reading',num(t.x)],['Prior',num(t.last)],['Difference',fmt(t.d)],['Prior changes',t.n],['Extra revised',t.warmN],['Past mean',num(t.mu)],['Past SD',num(t.sd)],['Raw z',fmt(t.z,4)],['Sign',P.negative.includes(k)?'−1':'+1'],['Capped',fmt(t.score,4)]])+
- table(['Release day','Period','Tier','Value','Previous','Change','Prior n','Extra revised','Mean','SD','Raw z','Smooth','Score'],items.slice().reverse().map(u=>'<tr><td>'+u.day+'</td><td>'+u.ref+'</td><td>'+u.tier+'</td>'+[u.x,u.last,u.d,u.n,u.warmN,u.mu,u.sd,u.z,u.sm,u.score].map(v=>'<td>'+num(v,4)+'</td>').join('')+'</tr>')))
+ put('details','<h2>'+esc(names[k].symbol)+' &nbsp; / &nbsp; '+t.day+'</h2><p>'+esc(notes)+' Mean and SD require '+(sampleRule(k).minimum===sampleRule(k).window?sampleRule(k).window:sampleRule(k).minimum+' to '+sampleRule(k).window)+' prior '+names[k].freq.toLowerCase()+' inputs. '+(finite(t.mu)?'Used '+t.n+' inputs from '+t.range+'. ':'')+historyStatus(k,entry(k))+'.</p>'+
+ metrics([['Reading',num(t.x)],['Prior',num(t.last)],[P.transforms[k],fmt(t.d)],['Prior inputs',t.n],['Extra revised',t.warmN],['Past mean',num(t.mu)],['Past SD',num(t.sd)],['Raw z',fmt(t.z,4)],['Sign',P.negative.includes(k)?'−1':'+1'],['Capped',fmt(t.score,4)]])+
+ table(['Release day','Period','Tier','Value','Previous','Z input','Prior n','Extra revised','Mean','SD','Raw z','Smooth','Score'],items.slice().reverse().map(u=>'<tr><td>'+u.day+'</td><td>'+u.ref+'</td><td>'+u.tier+'</td>'+[u.x,u.last,u.d,u.n,u.warmN,u.mu,u.sd,u.z,u.sm,u.score].map(v=>'<td>'+num(v,4)+'</td>').join('')+'</tr>')))
 }
 function tree(){
  let keys=groups.flatMap(g=>[g,...Object.keys(P.tree[g]).flatMap(s=>[s,...active[s]])]);
@@ -1550,7 +1642,7 @@ function basket(){
  let content=groups.map(g=>'<div class="box basket"><div class="row between"><h2>'+button(g)+'</h2><strong>'+fmt(latest(g))+'</strong></div>'+
  table(['Use','Subgroup','Indicator / ticker','Indicator Index Used','Actual release date','Initial value','First own release<br>with initial value','Basis','Score','Local wt','Impact'],Object.keys(P.tree[g]).flatMap(s=>pool[s].map(k=>{
  const t=entry(k);
- return '<tr><td><input aria-label="'+esc(label(k))+'" type=checkbox onchange="toggle(\''+s+'\',\''+k+'\',this.checked)" '+(active[s].includes(k)?'checked':'')+'></td><td>'+button(s)+'</td><td>'+button(k)+'<p>'+esc(names[k].symbol)+'</p>'+proxyBadge(k)+'</td>'+evidence(k)+'<td>'+(t?.tier||'—')+(t?'<p>'+t.day+'</p>':'')+'</td>'+cell(latest(k))+'<td>'+pct(weights[k]?.[asof])+'</td>'+cell(impact[k]?.[asof],4)+'</tr>'
+ return '<tr><td><input aria-label="'+esc(label(k))+'" type=checkbox onchange="toggle(\''+s+'\',\''+k+'\',this.checked)" '+(active[s].includes(k)?'checked':'')+'></td><td>'+button(s)+'</td><td>'+button(k)+'<p>'+esc(names[k].symbol)+'</p><p>'+P.transforms[k]+'</p>'+proxyBadge(k)+'</td>'+evidence(k)+'<td>'+(t?.tier||'—')+(t?'<p>'+t.day+'</p>':'')+'</td>'+cell(latest(k))+'<td>'+pct(weights[k]?.[asof])+'</td>'+cell(impact[k]?.[asof],4)+'</tr>'
  })) )+'</div>').join('');
  put('content',basisGuide()+content)
 }
@@ -1596,10 +1688,11 @@ def dashboard(path, meta, result):
     help_text = {
         "AI Infrastructure": "B only. Semiconductor and computer production are broad hardware proxies. Only data centers can start with a shorter window. See Score history for actual counts.",
         "Non-AI Investment": "Industrial and residential each start at 50%. Building permits, starts and housing demand live under Residential. Broad capital goods may include some technology investment.",
-        "Inflation": "Higher readings indicate accelerating prices. The sign reverses only in the contribution to Overall.",
+        "Inflation": "Higher readings indicate stronger price pressure relative to history. The sign reverses only in the contribution to Overall.",
         "Income": "Real income uses same-day BEA inputs. Real wages use the later of earnings and CPI. Transfer payments affect personal income.",
         "Saving": "A higher saving-rate score indicates a larger increase in saving. It is shown for reference only.",
     }
+    historical = {k: kc.warm_inputs(k, seed) for k, seed in result["seeds"].items()}
     payload = dict(
         dates=grid.strftime("%Y-%m-%d").tolist(),
         begin=int(grid.searchsorted(meta["start"])),
@@ -1611,8 +1704,10 @@ def dashboard(path, meta, result):
         basisGuide=BASIS_GUIDE,
         proxies=PROXY_GUIDE,
         proxySources=PROXY_SOURCES,
-        seedDates={k: [day for day, _ in seed[1:]] for k, seed in result["seeds"].items()},
-        seeds={k: np.diff([v for _, v in seed]).tolist() for k, seed in result["seeds"].items()},
+        transforms=kc.TRANSFORMS,
+        paired=[k for k in events if kc.needs_previous(k)],
+        seedDates={k: values.index.tolist() for k, values in historical.items()},
+        seeds={k: values.tolist() for k, values in historical.items()},
         meta={key: meta["series"][key] for key in events},
         tree=kc.TREE,
         negative=sorted(kc.NEGATIVE),

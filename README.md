@@ -17,10 +17,14 @@ Use 64-bit Python 3.12 on a signed-in Bloomberg Desktop workstation. You can als
 
 The two reports appear next to `main.py`. Close the previous Excel report before running. A locked workbook produces a timestamped copy. The console prints the saved paths. Keep generated reports and Bloomberg data local.
 
+## How to read the inputs
+
+Check **Basket** column O and **Releases** column K for each rule. Use reported growth, net job changes and survey index readings directly. Quantity levels use percentage growth. Rate levels use point changes. Hours and signed balances use absolute differences. **Prints** column R identifies the rule and G shows the input to the z-score. Monthly change and acceleration are calculated after scoring for display only.
+
 ## Check the numbers
 
 1. In **Releases**, filter column A to `PERMIT`. Copy the latest 62 values in column F, oldest first, to A1:A62 on a blank sheet.
-2. Enter `=A2-A1` in B2 and fill down through B62. The last change is measured against the previous 60 changes. Use `=MEDIAN(-3,(B62-AVERAGE(B2:B61))/STDEV(B2:B61),3)` for the default permit score.
+2. Enter `=100*(A2/A1-1)` in B2 and fill down through B62. The last percent change is measured against the previous 60 changes. Use `=MEDIAN(-3,(B62-AVERAGE(B2:B61))/STDEV(B2:B61),3)` for the default permit score.
 3. Compare with **Prints** and **Tree**. Sum the six signed group contributions for Overall. Count each level only once. A higher inflation score subtracts from Overall.
 4. To inspect the calculation in Python, set breakpoints at `# DEBUG` in [key_calculations.py](key_calculations.py) and `# STOP BEFORE OUTPUT` in [main.py](main.py). Debug `main.py` with the default `DEBUG_SERIES = "PERMIT"`.
 

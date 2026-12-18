@@ -56,8 +56,40 @@ if len(set(LEAVES)) != len(LEAVES):
     raise ValueError("A component occurs in more than one subgroup")
 
 
+# Classify by economic meaning. "%" can mean growth or a rate level.
+TRANSFORMS = {}
+for rule, ids in {
+    "As reported": """
+        ADP ADPUWKLY CICRTOT CorePPI FactoryProd HourlyMoM ImportPx LEImom MBA
+        MTIBCHNG MWINCHNG NominalPCE PPI PayYoY PersIncome PvtJobs RetailEx
+        RetailNoAuto USMMMNCH USPHTMOM capex_mom construction_mom core_cpi_mom
+        core_cpi_yoy core_pce_mom core_pce_yoy cpi_mom cpi_yoy durable_mom
+        gdp_advance ip_mom orders_mom payroll_change pce_mom pce_yoy
+        real_income_proxy real_pce_mom real_wage_proxy retail_mom
+    """,
+    "Index level": """
+        BACTSAMFRBDAL CFNAI CHICAGO CONF ConsumerExp EMPIRE GACDFSA066MSFRBPHI
+        ISMHire ISMPrices LANG MIEXP Michigan NAPMNPRC NFIB RCHSINDX USHBMIDX
+        china_headline_pmi ism_manufacturing_pmi ism_orders ism_services_pmi
+    """,
+    "Percent change": """
+        CCSA CPILFESL Chips Computers DC ETSLTOTL HOUST HSN1F ICSA PERMIT TOTALSA
+    """,
+    "Percentage point change": "CIVPART JTSJOR JTSQUR Saving TCU U6RATE UNRATE",
+    "Absolute change": "AWHAETP TIC Trade",
+}.items():
+    for key in ids.split():
+        if key in TRANSFORMS:
+            raise ValueError(f"Duplicate transform for {key}")
+        TRANSFORMS[key] = rule
+
+
+def needs_previous(k):
+    return TRANSFORMS[k] not in ("As reported", "Index level")
+
+
 def revised_history(raw, events, meta):
-    """Collect contiguous changes strictly before the first dated period.
+    """Collect contiguous observations strictly before the first dated period.
     These observations have no announcement date and never enter the event panel.
     """
     raw = raw.copy()
@@ -90,38 +122,51 @@ def revised_history(raw, events, meta):
             if periods[-n] != boundary - n or (n < len(s) and periods[-n - 1] == periods[-n]):
                 break
             length = n
-        if length >= 2:
+        if length >= 1 + int(needs_previous(k)):
             prior = s.iloc[-length:]
             seeds[k] = [(day.strftime("%Y-%m-%d"), float(v)) for day, v in prior.items()]
     return seeds
 
 
-def first_print_changes(value, inspect=False):
-    """Compute native-period differences before sampling at each month-end."""
-    prior = value.shift(1)
-    change = value - prior
+def transform_input(k, value, inspect=False):
+    """Use native units for growth and surveys. Keep percent changes in percent units."""
+    rule = TRANSFORMS[k]
+    if rule == "Percent change":
+        if (value <= 0).any():
+            raise ValueError(f"Non-positive quantity for {k}. Review before scoring.")
+        signal = 100 * (value / value.shift(1) - 1)
+    elif needs_previous(k):
+        signal = value.diff()
+    else:
+        signal = value.copy()
     if inspect:
-        previous_value, current_value = prior.iloc[-1], value.iloc[-1]
-        latest_change = change.iloc[-1]
-        print("1. Previous, current, change", previous_value, current_value, latest_change)  # DEBUG 1
-    return change
+        current_value = value.iloc[-1]
+        previous_value = value.iloc[-2] if len(value) > 1 else None
+        print("1.", rule, previous_value, current_value, signal.iloc[-1])  # DEBUG 1
+    return signal
 
 
-def calculate_z_score(change, window, minimum, inspect=False):
-    """Exclude this change from the mean and sample standard deviation."""
-    prior = change.shift(1).rolling(window, min_periods=minimum)
+def warm_inputs(k, seed):
+    """Never take a difference across the warm-up and live data boundary."""
+    values = pd.Series({ref: v for ref, v in seed}, dtype=float)
+    return transform_input(k, values).dropna()
+
+
+def calculate_z_score(signal, window, minimum, inspect=False):
+    """Exclude this signal from the mean and sample standard deviation."""
+    prior = signal.shift(1).rolling(window, min_periods=minimum)
     prior_mean = prior.mean()
     prior_sd = prior.std(ddof=1)
-    z = (change - prior_mean) / prior_sd.where(prior_sd > 1e-10)
+    z = (signal - prior_mean) / prior_sd.where(prior_sd > 1e-10)
     if inspect:
-        prior_window = change.iloc[-window - 1 : -1]
+        prior_window = signal.iloc[-window - 1 : -1]
         mean, sd, latest_z = prior_mean.iloc[-1], prior_sd.iloc[-1], z.iloc[-1]
         print("2. Prior mean, SD, raw z", mean, sd, latest_z)  # DEBUG 2
     return prior_mean, prior_sd, z
 
 
 def history_requirements(k, frequency, lookback):
-    """Target and minimum counts of prior changes for the z-score."""
+    """Target and minimum counts of prior inputs for the z-score."""
     target = (
         lookback * 4
         if frequency == "Weekly"
@@ -138,25 +183,25 @@ def calculate_series(k, records, frequency, lookback, smooth, cap, inspect=False
     weekly = frequency == "Weekly"
     window, minimum = history_requirements(k, frequency, lookback)
     span = smooth * 4 if weekly else 1 if frequency == "Quarterly" else smooth
-    x["change"] = first_print_changes(x.value, inspect)
-    # Keep changes within each vintage. The first live event supplies only
-    # the lag for the next dated change, never a difference vs. a revision.
-    past = pd.Series([value for _, value in seed], dtype=float).diff().dropna()
-    changes = pd.concat([past, x.change.iloc[1:]], ignore_index=True)
-    changes.index = np.arange(1 - len(past), len(x))
-    stats = calculate_z_score(changes, window, minimum, inspect and len(x) > 1)
+    lag = int(needs_previous(k))
+    x["signal"] = transform_input(k, x.value, inspect)
+    past = warm_inputs(k, seed)
+    inputs = pd.concat([past, x.signal.iloc[lag:]], ignore_index=True)
+    inputs.index = np.arange(lag - len(past), len(x))
+    stats = calculate_z_score(inputs, window, minimum, inspect and len(x) > lag)
     for field, values in zip(("mean", "sd", "z"), stats):
-        x[field] = values.loc[1:].reindex(x.index)
-    x["n"] = (np.maximum(x.index.to_numpy() - 1, 0) + len(past)).clip(max=window)
-    x["warm_n"] = np.minimum(len(past), np.maximum(window - np.maximum(x.index.to_numpy() - 1, 0), 0))
+        x[field] = values.loc[lag:].reindex(x.index)
+    prior_live = np.maximum(x.index.to_numpy() - lag, 0)
+    x["n"] = (prior_live + len(past)).clip(max=window)
+    x["warm_n"] = np.minimum(len(past), np.maximum(window - prior_live, 0))
     x["warm"] = (x.warm_n.gt(0) & x.z.notna()).rolling(span, min_periods=1).max().astype(bool)
     x["signed"] = x.z * (-1 if k in NEGATIVE else 1)
     x["smooth"] = x.signed.rolling(span, min_periods=1).mean().where(x.signed.notna())
     x["score"] = x.smooth.clip(-cap, cap)
     # Mark a B observation in the transform and in the calibration separately.
     is_b = x.tier.eq("B")
-    x["uses_b"] = is_b.rolling(span + 1, min_periods=1).max().astype(bool)
-    x["cal_b"] = is_b.rolling(window + span + 1, min_periods=1).max().astype(bool)
+    x["uses_b"] = is_b.rolling(span + lag, min_periods=1).max().astype(bool)
+    x["cal_b"] = is_b.rolling(window + span + lag, min_periods=1).max().astype(bool)
     if inspect:
         latest_signed, latest_smoothed, latest_score = x.iloc[-1][["signed", "smooth", "score"]]
         print("3. Signed, smoothed, capped", latest_signed, latest_smoothed, latest_score)  # DEBUG 3
@@ -226,11 +271,6 @@ def combine_month(row, risk, method):
             n = len(growth) + 1
             local["Overall"] = {g: 1 / n for g in growth + ["Inflation"]}
             scores["Overall"] = (sum(scores[g] for g in growth) - scores["Inflation"]) / n
-    # Analytical household lens only. It is never added back to Overall.
-    if all(s in scores for s in ("Spending", "Confidence", "Income")) and np.isfinite(row["Saving"]):
-        scores["Household lens"] = (
-            scores["Spending"] + scores["Confidence"] + scores["Income"] - row["Saving"]
-        ) / 4
     return scores, {k: v for w in local.values() for k, v in w.items()}, rules
 
 
@@ -276,7 +316,7 @@ def calculate(
         for row, vol in zip(panel.loc[dates].to_dict("records"), risk.loc[dates].to_dict("records"))
     ]
     levels, local, rules = [pd.DataFrame(list(x), index=dates) for x in zip(*monthly)]
-    nodes = ["Overall", "Activity", "Household lens", *GROUPS, *SUBS]
+    nodes = ["Overall", "Activity", *GROUPS, *SUBS]
     scores = pd.concat([levels.reindex(columns=nodes), panel.loc[dates]], axis=1)
     local = local.reindex(columns=list(PARENT))
     effective = local.copy()
