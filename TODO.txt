@@ -1,0 +1,111 @@
+US economic indicators | To-do and status
+Updated 2026-12-20. Repo main = origin/main at b227b82. Local data cutoff 2026-12-17.
+
+
+WHERE THINGS STAND
+
+1. Production model (this repo)
+   - Six files have local changes that are not committed: README.md,
+     dashboard.py, docs/US_Composite.md, key_calculations.py, main.py,
+     output.py.
+   - They add daily release-date scores (calendar-day closes, 1M / 3M means,
+     a decomposition of each daily move). They also weight each indicator by
+     the inverse SD of its prior transformed inputs, instead of the SD of
+     monthly score changes.
+   - Both are experiments under review. Nothing is approved for commit.
+
+2. Method comparison (local folder "econ research bbg econ surp", outside Git)
+   - Two daily composites on the same 36 Bloomberg ECSU release series,
+     grouped into the six ECSU sectors. Sector and Overall scores pool their
+     live series.
+   - Method A: z-score each indicator with the key_calculations.py engine,
+     then average the live scores.
+   - Method B: Conference Board LEI steps 1-2 (monthly change, inverse-SD
+     weights) and the symmetric index link. No trend adjustment.
+   - compare_methods.py writes Method_Comparison.html, Method_Comparison.xlsx
+     and method_compare.parquet. check_cases.py runs 26 regression cases and
+     writes no files. All 26 pass.
+   - Reviewed 2026-12-20. An independent rebuild of B matched on every day
+     and scope. Truncation tests show no look-ahead. The Excel recalculates
+     with no errors. No known bugs.
+
+
+DECIDED (implemented in the comparison)
+
+- Both methods use actual release dates and first prints. Exceptions: four
+  approved revised figures; preliminary prints for permits, durable goods and
+  Michigan; revised history only for A's warm-up and the payroll and ADP prior
+  levels.
+- B is calibrated on 2006-2025 first prints, excluding reference periods
+  Mar 2020 to Dec 2021. The shocks stay in the daily series.
+- Joint bulletins: the latest period sets the score. Every period enters the
+  index. Weekly prints count one quarter.
+- A stale reading retires after 92 days (monthly) or 28 days (weekly) at the
+  next valid update in its sector. A sector needs two live series. Overall
+  needs four valid sectors.
+- Headline comparison sample: from the first day all 36 series are live,
+  excluding Mar 2020 to Dec 2021.
+
+
+OPEN DECISIONS
+
+1. Surveys and diffusion indexes in A: normalized level, as the LEI does for
+   ISM new orders, or monthly change, as now. Project lead's call.
+   Recommendation: level.
+2. A's rolling windows: leave inputs for Mar 2020 to Dec 2021 out of later
+   60-month and 240-week windows, while still scoring those releases. This
+   changes the current model (key_calculations.py) and needs approval first.
+3. Which method the production composite uses: A, B, or A aligned with B on
+   decisions 1 and 2.
+4. Daily update rule: replace the previous score (index change = weight x
+   (new score - old score)) or add each new score, as the comparison index
+   does. The local main.py change uses replacement.
+5. Basket: keep the 62-input default basket or move to the 36 ECSU series.
+6. Weighting: adopt the inverse SD of prior transformed inputs (the local
+   key_calculations.py change) or keep the SD of monthly score changes.
+
+
+NEXT STEPS
+
+1. Share the comparison with the project lead through a link. Each file is
+   about 16 MB and contains Bloomberg data, so share it internally only. Ask
+   for decisions 1 and 2.
+2. Check TCU on the Terminal. The Oct and Nov 2025 first prints (CPTICHNG
+   Index, ACTUAL_RELEASE) are missing from the 2025-12-23 release in
+   events.parquet, while IP has both months. If Bloomberg has them, fix the
+   pull. Until then the Sep 2025 TCU change stays live in both methods until
+   2026-02-18.
+3. After decisions 1 and 2: change A in key_calculations.py and in the
+   comparison, update the intended expected values in check_cases.py, rerun
+   both scripts and update docs/US_Composite.md.
+4. Review the six uncommitted files and commit them separately once agreed.
+   Before committing, remove the Conference Board link that the change adds
+   to docs/US_Composite.md.
+5. Decide whether compare_methods.py and check_cases.py move into this repo.
+   Their data and outputs stay out of Git.
+
+
+PROPOSAL FOR LATER (not decided)
+
+- Level and rate series compare each first print with the previous month's
+  first print, so revisions to that month leak into the change. Examples: TCU
+  in annual revision months, existing home sales after the Dec 2011 benchmark
+  revision, new home sales, and the unemployment rate in January.
+- Option: compare with the prior month as printed in the same release, if a
+  Bloomberg field provides it. This changes the baseline for both methods.
+
+
+NOT IN GIT (copy by hand when migrating)
+
+- data/ in this repo: the Bloomberg snapshots that main.py and dashboard.py
+  read.
+- The six uncommitted changes listed above.
+- The comparison folder, with its data snapshot and outputs.
+- Local working notes kept outside the repo.
+
+
+RULES
+
+- Never commit data/, Bloomberg pulls or generated outputs (HTML, Excel,
+  Parquet).
+- No URLs in repo files.
